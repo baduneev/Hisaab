@@ -1,0 +1,3 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 2 * * * root set -o pipefail; { set -a; source /etc/hisaab/backup.env && /bin/bash "$HISAAB_ROOT/ops/offsite.sh" backup; } 2>&1 | systemd-cat -t hisaab-backup
