@@ -1,0 +1,3 @@
+docs/handover/*.pdf binary
+ops/*.sh text eol=lf
+ops/*.cron text eol=lf
