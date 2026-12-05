@@ -11,6 +11,13 @@ def test_bs_ad_roundtrip_and_fiscal_boundary(client):
     assert client.get("/api/v1/calendar", params={"date": "2024-07-16"}).json()["fiscal_year"] == "2081/82"
 
 
+def test_calendar_range_crosses_the_new_year(client):
+    days = client.get("/api/v1/calendar/range", params={"start": "2024-04-11", "end": "2024-04-14"}).json()["days"]
+    assert days == {"2024-04-11": "2080-12-29", "2024-04-12": "2080-12-30", "2024-04-13": "2081-01-01", "2024-04-14": "2081-01-02"}
+    assert client.get("/api/v1/calendar/range", params={"start": "2024-04-14", "end": "2024-04-11"}).status_code == 422
+    assert client.get("/api/v1/calendar/range", params={"start": "2024-01-01", "end": "2025-06-01"}).status_code == 422
+
+
 def test_csv_preview_commit_and_duplicate_commit(client):
     csv = "name,sku,unit,sale_price,reorder_level\nBasmati rice,RICE,bag,1700,10\n"
     preview = client.post("/api/v1/imports/preview", json={"kind": "products", "csv": csv})
