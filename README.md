@@ -111,6 +111,7 @@ The Owner then signs in and adds staff accounts from Settings.
 ## Implemented workflows
 
 - Company registration, hashed passwords, expiring HttpOnly sessions, five server-enforced roles, multiple branches/warehouses, fiscal-period locks, and append-only audit history.
+- Team management for Owners: change roles, deactivate and reactivate accounts, and set temporary passwords. Deactivation and password resets end that person's sessions on every device; any user can change their own password under Settings → My account, which signs out their other devices. A company always keeps an active Owner, and Owners cannot change their own access.
 - Customer/supplier records, PAN validation, credit terms, invoice history, running statements, aging, partial payments, invoice allocations, and unallocated advances.
 - Quotations, sales, cash sales, discounts, purchase orders, goods receipts, supplier bills, original-document-linked returns, expenses, balanced journals, and exact manual journal reversals.
 - Perpetual inventory, decimal quantities, pack conversion, moving weighted-average cost, original sale-cost restoration on returns, stock transfers, adjustments, and opening stock.

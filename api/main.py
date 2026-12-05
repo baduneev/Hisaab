@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, text, func
+from sqlalchemy import delete, select, text, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import settings
@@ -186,6 +186,65 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         db.flush()
         a.audit(db, user, "user.created", new.id, {"role": new.role})
         return {"id": new.id, "name": new.name, "email": new.email, "role": new.role}
+
+    def end_sessions(db, user_id, keep=None):
+        query = delete(m.AuthSession).where(m.AuthSession.user_id == user_id)
+        if keep:
+            query = query.where(m.AuthSession.token_hash != hashlib.sha256(keep.encode()).hexdigest())
+        db.execute(query)
+
+    def team_member(db, owner, user_id):
+        # Serialize team changes per company so two Owners cannot remove each other at once.
+        a.tenant_lock(db, owner.tenant_id)
+        db.refresh(owner)
+        require(owner, {"Owner"})
+        if not owner.active:
+            raise HTTPException(401, "This account is inactive")
+        if user_id == owner.id:
+            raise HTTPException(409, "You cannot change your own access here. Use My account for your password, or ask another Owner.")
+        return a.owned(db, m.User, user_id, owner.tenant_id)
+
+    @app.patch("/api/v1/users/{user_id}")
+    def update_user(user_id: str, data: s.UserUpdate, db: DB, user: USER):
+        require(user, {"Owner"})
+        member = team_member(db, user, user_id)
+        changes = {}
+        if data.role is not None and data.role != member.role:
+            changes["role"] = [member.role, data.role]
+            member.role = data.role
+        if data.active is not None and data.active != member.active:
+            changes["active"] = [member.active, data.active]
+            member.active = data.active
+            if not data.active:
+                end_sessions(db, member.id)
+        if changes:
+            db.flush()
+            owners = db.scalar(select(func.count()).select_from(m.User).where(m.User.tenant_id == user.tenant_id, m.User.role == "Owner", m.User.active == True))
+            if not owners:
+                raise HTTPException(409, "The company needs at least one active Owner")
+            a.audit(db, user, "user.updated", member.id, changes)
+        return {"id": member.id, "name": member.name, "email": member.email, "role": member.role, "active": member.active}
+
+    @app.post("/api/v1/users/{user_id}/password")
+    def reset_password(user_id: str, data: s.PasswordReset, db: DB, user: USER):
+        require(user, {"Owner"})
+        member = team_member(db, user, user_id)
+        member.password_hash = password_hash(data.password)
+        end_sessions(db, member.id)
+        a.audit(db, user, "user.password_reset", member.id)
+        return {"id": member.id, "signed_out": True}
+
+    @app.post("/api/v1/me/password")
+    def change_password(data: s.PasswordChange, request: Request, db: DB, user: USER):
+        auth_limit(request, "password")
+        if not verify_password(data.current_password, user.password_hash):
+            raise HTTPException(400, "Your current password is incorrect")
+        if data.new_password == data.current_password:
+            raise HTTPException(400, "Choose a new password that differs from the current one")
+        user.password_hash = password_hash(data.new_password)
+        end_sessions(db, user.id, keep=request.cookies.get("hisaab_session"))
+        a.audit(db, user, "user.password_changed", user.id)
+        return {"changed": True}
 
     @app.get("/api/v1/contacts")
     def contacts(db: DB, user: USER):

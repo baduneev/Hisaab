@@ -155,3 +155,7 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
   .collection-panel th:first-child, .collection-panel td:first-child { padding-left: var(--space-md); }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation: none!important; transition: none!important; scroll-behavior: auto!important; } }
+.text-button.with-icon { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.member-dialog>p { color: var(--color-muted); font-size: 0.875rem; margin-bottom: var(--space-md); }
+.member-dialog h3 { max-width: none; margin: var(--space-xl) 0 var(--space-sm); padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); }
+.member-dialog form { margin-bottom: var(--space-sm); }
