@@ -21,12 +21,14 @@ from . import models as m, schemas as s, accounting as a, reports, insights, imp
 from .calendar import calendar_info, today
 from .security import password_hash, verify_password, authenticated, new_session, require, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
+from .admin import create_company, CompanyExists
 
 logger = logging.getLogger("hisaab")
 
 
-def create_app(database_url=None, testing=False):
+def create_app(database_url=None, testing=False, registration_enabled=None):
     engine, factory = m.database(database_url or settings.database_url)
+    registration_open = settings.registration_enabled if registration_enabled is None else registration_enabled
 
     @asynccontextmanager
     async def lifespan(app):
@@ -122,18 +124,20 @@ def create_app(database_url=None, testing=False):
         db.execute(text("SELECT 1"))
         return {"status": "ok", "database": "ready", "version": "0.1.0", "tax_billing_enabled": settings.tax_billing_enabled}
 
+    @app.get("/api/v1/auth/options")
+    def auth_options():
+        return {"registration_enabled": registration_open, "demo_mode": settings.demo_mode}
+
     @app.post("/api/v1/auth/register", status_code=201)
     def register(data: s.Register, request: Request, response: Response, db: DB):
+        if not registration_open:
+            raise HTTPException(403, "New workspaces are created by your administrator. Ask them for an account.")
         auth_limit(request, "register")
-        tenant = m.Tenant(name=data.company)
-        db.add(tenant)
-        db.flush()
-        user = m.User(tenant_id=tenant.id, name=data.name, email=data.email.lower(), password_hash=password_hash(data.password), role="Owner")
-        db.add(user)
-        db.flush()
-        db.add(m.Warehouse(tenant_id=tenant.id, name="Main warehouse", branch="Main branch"))
+        try:
+            user = create_company(db, data)
+        except CompanyExists:
+            raise HTTPException(409, "A conflicting record already exists. Refresh and check for duplicates.")
         session_cookie(response, new_session(db, user, settings.session_hours))
-        a.audit(db, user, "company.created", tenant.id)
         return user_info(db, user)
 
     @app.post("/api/v1/auth/login")

@@ -34,7 +34,7 @@ docker compose --profile operations up -d worker
 
 Open **http://127.0.0.1:8008**. API documentation is at **http://127.0.0.1:8008/docs**. Database migrations and sample-data setup run automatically. The worker processes queued PDFs, imports, and insight jobs.
 
-The sample owner login is **`owner@hisaab.demo` / `Hisaab-demo-2026!`**. `.env.example` enables this demo and HTTP cookies for local use. Self-service registration creates an empty, isolated company. Every dashboard figure is derived from posted transactions. For real deployments, use a clean database and `DEMO_MODE=false`; changing the flag does not delete an existing demo account.
+The sample owner login is **`owner@hisaab.demo` / `Hisaab-demo-2026!`**. `.env.example` enables this demo and HTTP cookies for local use. Self-service registration is off by default; set `REGISTRATION_ENABLED=true` to let visitors create an empty, isolated company from the sign-in page. Every dashboard figure is derived from posted transactions. For real deployments, use a clean database and `DEMO_MODE=false`; changing the flag does not delete an existing demo account.
 
 Database files persist in the `hisaab_data` Docker volume. Stop all services while keeping the data with `docker compose --profile operations stop`. Inspect startup problems with `docker compose logs --tail=100 api database`; ports **8008** and **55438** must be available on the host.
 
@@ -74,7 +74,8 @@ Keep local settings and secrets in `.env`, which Git ignores. Use server-side se
 | --- | --- |
 | `DATABASE_URL` | Native API database connection; defaults to the local database on port 55438. Compose supplies its own internal database address. |
 | `POSTGRES_PASSWORD` | Compose database password; the example value is for local development. If changed, also update the password in `DATABASE_URL` for native tools. Changing it does not reset a password in an existing database volume. |
-| `DEMO_MODE` | `true` creates the labeled sample company; use `false` with a clean database for real businesses. |
+| `DEMO_MODE` | `true` creates the labeled sample company and shows its login on the sign-in page; use `false` with a clean database for real businesses. |
+| `REGISTRATION_ENABLED` | `false` (default) hides sign-up and rejects `/auth/register`; create companies with `python -m api.admin create-company`. `true` allows self-service sign-up. |
 | `COOKIE_SECURE` | `false` for local HTTP; `true` behind HTTPS. |
 | `ENCRYPTION_KEY` | Fernet key required by backup creation and restoration; see the backup instructions below. |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | Optional HTTPS OpenAI-compatible provider URL, server-side credential, and model identifier. Leave blank to use deterministic insights. |
@@ -82,6 +83,20 @@ Keep local settings and secrets in `.env`, which Git ignores. Use server-side se
 | `TAX_BILLING_ENABLED` | Must remain `false`; live tax billing is not implemented. Compose enforces `false`. |
 
 After changing Docker environment settings, rerun `docker compose up -d api` and `docker compose --profile operations up -d worker` so the containers are recreated with the new configuration. Never put AI keys in `VITE_*` variables or frontend code.
+
+## Creating the first company
+
+With registration disabled, create each client company and its Owner on the server. The command prompts for the password without echoing it (or reads `HISAAB_OWNER_PASSWORD`):
+
+```sh
+# Docker deployment
+docker compose exec api python -m api.admin create-company --company "Client Traders" --name "Owner Name" --email owner@example.com
+
+# Native installation
+.venv/Scripts/python.exe -m api.admin create-company --company "Client Traders" --name "Owner Name" --email owner@example.com
+```
+
+The Owner then signs in and adds staff accounts from Settings.
 
 ## Repository layout
 
