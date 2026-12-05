@@ -28,15 +28,14 @@ cp .env.example .env
 Build and start the application:
 
 ```sh
-docker compose up -d --build --wait api
-docker compose --profile operations up -d worker
+docker compose up -d --build --wait
 ```
 
-Open **http://127.0.0.1:8008**. API documentation is at **http://127.0.0.1:8008/docs**. Database migrations and sample-data setup run automatically. The worker processes queued PDFs, imports, and insight jobs.
+Open **http://127.0.0.1:8008**. API documentation is at **http://127.0.0.1:8008/docs**. Database migrations and sample-data setup run automatically. The worker processes queued PDFs, imports, and insight jobs. All three containers restart automatically after a crash or a reboot of Docker/the host (`restart: unless-stopped`), and their logs rotate at 5 × 10 MB per service.
 
 The sample owner login is **`owner@hisaab.demo` / `Hisaab-demo-2026!`**. `.env.example` enables this demo and HTTP cookies for local use. Self-service registration is off by default; set `REGISTRATION_ENABLED=true` to let visitors create an empty, isolated company from the sign-in page. Every dashboard figure is derived from posted transactions. For real deployments, use a clean database and `DEMO_MODE=false`; changing the flag does not delete an existing demo account.
 
-Database files persist in the `hisaab_data` Docker volume. Stop all services while keeping the data with `docker compose --profile operations stop`. Inspect startup problems with `docker compose logs --tail=100 api database`; ports **8008** and **55438** must be available on the host.
+Database files persist in the `hisaab_data` Docker volume. Stop all services while keeping the data with `docker compose stop`; a stopped service stays stopped until you start it again. Inspect startup problems with `docker compose logs --tail=100 api worker database`; ports **8008** and **55438** must be available on the host.
 
 ## Native development on Windows
 
@@ -62,7 +61,7 @@ npm run dev
 
 Open **http://127.0.0.1:5188**. API documentation: **http://127.0.0.1:8008/docs**.
 
-If the Docker API is already running, stop it before starting a development API on the same port: `docker compose --profile operations stop api worker`. To stop the complete local deployment while keeping its database volume, run `docker compose --profile operations stop`.
+If the Docker API is already running, stop it before starting a development API on the same port: `docker compose stop api worker`. To stop the complete local deployment while keeping its database volume, run `docker compose stop`.
 
 For native development on macOS/Linux, use `python3 -m venv .venv`, activate it with `source .venv/bin/activate`, then run `pip install -r requirements.lock.txt`, `npm ci`, `npm run build`, `docker compose up -d --wait database`, and `python -m alembic upgrade head`. Start `python -m uvicorn api.main:app --host 127.0.0.1 --port 8008 --reload --reload-dir api` and `npm run dev` in separate terminals. Copy `.env.example` to `.env` first. Run `python -m api.worker` in a third terminal when testing queued jobs.
 
@@ -82,7 +81,7 @@ Keep local settings and secrets in `.env`, which Git ignores. Use server-side se
 | `AI_DAILY_LIMIT` | Maximum AI requests per tenant per day; defaults to 25. |
 | `TAX_BILLING_ENABLED` | Must remain `false`; live tax billing is not implemented. Compose enforces `false`. |
 
-After changing Docker environment settings, rerun `docker compose up -d api` and `docker compose --profile operations up -d worker` so the containers are recreated with the new configuration. Never put AI keys in `VITE_*` variables or frontend code.
+After changing Docker environment settings, rerun `docker compose up -d` so the containers are recreated with the new configuration. Never put AI keys in `VITE_*` variables or frontend code.
 
 ## Creating the first company
 
@@ -121,7 +120,7 @@ The Owner then signs in and adds staff accounts from Settings.
 - Manual CSV bank reconciliation against the same account, exact signed amount, and transaction date. Optional bank-provided reference distinguishes otherwise identical statement rows.
 - Evidence-linked insights for collections, reorder thresholds, no recorded sales for 60 days, product margin changes, customer concentration, and comparable-period gross profit.
 - Optional AI explanations through an HTTPS OpenAI-compatible provider. The model receives aggregate figures and a classified topic, never raw user questions, customer identities, credentials, arbitrary SQL, or write tools. Provider failure keeps deterministic explanations and evidence available; daily request caps apply.
-- Durable jobs for imports, PDF generation, and insight snapshots. Run `.venv/Scripts/python.exe -m api.worker` in a separate process, or `docker compose --profile operations up -d worker` after building the image. Workers recheck tenant and user access before execution. A crashed worker transaction rolls back so a pending job can be picked up again; completed/failed jobs remain inspectable through the API.
+- Durable jobs for imports, PDF generation, and insight snapshots. Run `.venv/Scripts/python.exe -m api.worker` in a separate process, or use the `worker` service that `docker compose up -d` starts. Workers recheck tenant and user access before execution. A crashed worker transaction rolls back so a pending job can be picked up again; completed/failed jobs remain inspectable through the API.
 
 ## Accounting guarantees and intentional limits
 
