@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Email address').fill('owner@hisaab.demo');
   await page.getByLabel('Password', { exact: true }).fill('Hisaab-demo-2026!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Business overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), / })).toBeVisible();
 });
 
 test('owner can inspect collection evidence and create a contact', async ({ page }) => {
@@ -28,12 +28,13 @@ test('owner can inspect collection evidence and create a contact', async ({ page
 
 test('bilingual navigation and mobile layout remain usable', async ({ page }) => {
   await page.getByRole('button', { name: 'नेपाली' }).click();
-  await expect(page.getByRole('heading', { name: 'व्यवसायको अवस्था' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^शुभ / })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.sales-chart')).toBeVisible();
   await expect(page.locator('.collection-panel tbody tr').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
-  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByRole('navigation', { name: 'छिटो नेभिगेसन' })).toBeVisible();
+  await page.getByRole('button', { name: 'थप', exact: true }).click();
   await expect(page.getByRole('link', { name: 'बिक्री', exact: true })).toBeVisible();
 });
 
