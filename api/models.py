@@ -23,6 +23,9 @@ class Tenant(Base):
     name: Mapped[str] = mapped_column(String(180))
     pan: Mapped[str] = mapped_column(String(20), default="")
     address: Mapped[str] = mapped_column(String(300), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    email: Mapped[str] = mapped_column(String(254), default="", server_default="")
+    invoice_note: Mapped[str] = mapped_column(String(600), default="", server_default="")
     vat_registered: Mapped[bool] = mapped_column(Boolean, default=False)
     locked_through: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_stock_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -125,6 +128,9 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # Job tracking for made-to-order work (print jobs, tailoring, repairs): received -> ... -> delivered.
+    job_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class Stock(Base):

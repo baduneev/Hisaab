@@ -154,7 +154,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         permitted = OPERATIONS[user.role]
         kinds = [kind for kind in get_args(s.Kind) if permitted is None or kind in permitted]
-        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
+        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
 
     @app.get("/api/v1/health")
     def health(db: DB):
@@ -544,8 +544,22 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         a.audit(db, user, "payment.allocated", payment.id)
         return {"allocated": True}
 
+    @app.put("/api/v1/documents/{doc_id}/job", response_model=s.DocumentOut)
+    def set_job(doc_id: str, data: s.JobIn, db: DB, user: USER):
+        if user.role == "Viewer":
+            raise HTTPException(403, "Viewers cannot change job status")
+        doc = a.owned(db, m.Document, doc_id, user.tenant_id)
+        a.allow_document(user, doc.kind)
+        if doc.kind not in {"sale", "quotation"}:
+            raise HTTPException(422, "Only sales invoices and quotations can be tracked as jobs")
+        if doc.status == "void":
+            raise HTTPException(409, "This record was voided")
+        doc.job_status, doc.delivery_date = data.status, data.delivery_date if data.status else None
+        a.audit(db, user, "job.updated", doc.id)
+        return a.serialize_doc(db, doc, user)
+
     @app.get("/api/v1/documents/{doc_id}/pdf")
-    def pdf(doc_id: str, db: DB, user: USER):
+    def pdf(doc_id: str, db: DB, user: USER, inline: bool = False):
         doc = a.owned(db, m.Document, doc_id, user.tenant_id)
         a.serialize_doc(db, doc, user)
         if user.role == "Warehouse":
@@ -553,7 +567,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         contact = a.owned(db, m.Contact, doc.contact_id, user.tenant_id) if doc.contact_id else None
         filename = (doc.number or doc.id).replace("/", "-") + ".pdf"
-        return Response(invoice_pdf(company, doc, contact), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+        return Response(invoice_pdf(company, doc, contact, a.outstanding(db, doc) if doc.kind in {"sale", "purchase_bill"} and doc.status == "posted" else None), media_type="application/pdf", headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'})
 
     @app.get("/api/v1/accounts")
     def accounts(db: DB, user: FIN):

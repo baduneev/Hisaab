@@ -80,7 +80,7 @@ def serialize_doc(db, doc, user):
             "warehouse_id": doc.warehouse_id, "reference_id": doc.reference_id, "number": doc.number,
             "status": doc.status, "total": str(money(doc.total)) if financial else "0.00",
             "outstanding": str(outstanding(db, doc)) if financial else "0.00", "payload": payload,
-            "version": doc.version, "created_at": doc.created_at.isoformat(), "posted_at": doc.posted_at.isoformat() if doc.posted_at else None}
+            "version": doc.version, "job_status": doc.job_status, "delivery_date": doc.delivery_date.isoformat() if doc.delivery_date else None, "created_at": doc.created_at.isoformat(), "posted_at": doc.posted_at.isoformat() if doc.posted_at else None}
 
 
 def validate_refs(db, user, data):

@@ -467,6 +467,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{doc_id}/job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Job */
+        put: operations["set_job_api_v1_documents__doc_id__job_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{doc_id}/pdf": {
         parameters: {
             query?: never;
@@ -932,6 +949,21 @@ export interface components {
              */
             address: string;
             /**
+             * Phone
+             * @default
+             */
+            phone: string;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+            /**
+             * Invoice Note
+             * @default
+             */
+            invoice_note: string;
+            /**
              * Vat Registered
              * @default false
              */
@@ -1074,6 +1106,10 @@ export interface components {
             };
             /** Version */
             version: number;
+            /** Job Status */
+            job_status?: string | null;
+            /** Delivery Date */
+            delivery_date?: string | null;
             /** Created At */
             created_at: string;
             /** Posted At */
@@ -1143,6 +1179,16 @@ export interface components {
              * @default
              */
             description: string;
+        };
+        /**
+         * JobIn
+         * @description Set or clear job tracking on a sales order or invoice. Does not touch the books.
+         */
+        JobIn: {
+            /** Status */
+            status: ("received" | "designing" | "printing" | "ready" | "delivered" | "cancelled") | null;
+            /** Delivery Date */
+            delivery_date?: string | null;
         };
         /** LockIn */
         LockIn: {
@@ -2254,9 +2300,46 @@ export interface operations {
             };
         };
     };
-    pdf_api_v1_documents__doc_id__pdf_get: {
+    set_job_api_v1_documents__doc_id__job_put: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pdf_api_v1_documents__doc_id__pdf_get: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
             header?: never;
             path: {
                 doc_id: string;

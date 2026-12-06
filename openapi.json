@@ -1112,6 +1112,55 @@
         }
       }
     },
+    "/api/v1/documents/{doc_id}/job": {
+      "put": {
+        "summary": "Set Job",
+        "operationId": "set_job_api_v1_documents__doc_id__job_put",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/documents/{doc_id}/pdf": {
       "get": {
         "summary": "Pdf",
@@ -1124,6 +1173,16 @@
             "schema": {
               "type": "string",
               "title": "Doc Id"
+            }
+          },
+          {
+            "name": "inline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Inline"
             }
           }
         ],
@@ -2222,6 +2281,24 @@
             "title": "Address",
             "default": ""
           },
+          "phone": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Phone",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email",
+            "default": ""
+          },
+          "invoice_note": {
+            "type": "string",
+            "maxLength": 600,
+            "title": "Invoice Note",
+            "default": ""
+          },
           "vat_registered": {
             "type": "boolean",
             "title": "Vat Registered",
@@ -2586,6 +2663,28 @@
             "type": "integer",
             "title": "Version"
           },
+          "job_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Status"
+          },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -2799,6 +2898,47 @@
           "quantity"
         ],
         "title": "Item"
+      },
+      "JobIn": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "designing",
+                  "printing",
+                  "ready",
+                  "delivered",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "JobIn",
+        "description": "Set or clear job tracking on a sales order or invoice. Does not touch the books."
       },
       "LockIn": {
         "properties": {

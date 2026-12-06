@@ -83,6 +83,8 @@ export function QuickProduct({ onCreated, onCancel, priced, warehouseId, initial
   const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null);
   async function add() {
     if (name.trim().length < 2) return;
+    // Stock on the shelf needs a cost, or the books cannot value it.
+    if (!service && Number(stock) > 0 && !(Number(cost) > 0)) { setError(new Error(t('Enter the cost price for the stock on hand.', 'मौज्दातको लागत मूल्य लेख्नुहोस्।'))); return; }
     setBusy(true); setError(null);
     // A readable, unique code: first letters of the name plus a short time stamp.
     const sku = (name.trim().split(/\s+/).map(w => w[0]).join('').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 4) || 'P') + '-' + Date.now().toString(36).slice(-5).toUpperCase();
@@ -105,7 +107,7 @@ export function QuickProduct({ onCreated, onCancel, priced, warehouseId, initial
     <Field label={t('Unit', 'एकाइ')} value={unit} maxLength={30} onChange={e => setUnit(e.target.value)} onKeyDown={enterTo(add)}/>
     <label className="check-row quick-service"><input type="checkbox" checked={service} onChange={e => { setService(e.target.checked); if (e.target.checked && unit === 'piece') setUnit('job'); if (!e.target.checked && unit === 'job') setUnit('piece'); }}/><span><strong>{t('Service or made-to-order', 'सेवा वा अर्डर अनुसार')}</strong> {t('No stock is kept; set the price on each invoice (printing jobs, design, delivery).', 'मौज्दात राखिँदैन; हरेक बीजकमा मूल्य राख्नुहोस्।')}</span></label>
     {!service && <>    <Field label={t('Stock on hand', 'हातमा रहेको मौज्दात')} type="number" min="0" step="any" inputMode="decimal" value={stock} placeholder="0" onChange={e => setStock(e.target.value)} onKeyDown={enterTo(add)}/>
-    <Field label={t('Cost price (Rs.)', 'लागत मूल्य (रु.)')} type="number" min="0" step="0.01" inputMode="decimal" value={cost} disabled={!(Number(stock) > 0)} onChange={e => setCost(e.target.value)} onKeyDown={enterTo(add)}/>
+    <Field label={t('Cost price (Rs.)', 'लागत मूल्य (रु.)')} type="number" min="0" step="0.01" inputMode="decimal" value={cost} disabled={!(Number(stock) > 0)} required={Number(stock) > 0} onChange={e => setCost(e.target.value)} onKeyDown={enterTo(add)}/>
     <p className="quick-add-note">{t('Stock on hand is recorded as opening stock so this sale can be posted. Leave it at 0 if you will receive the stock through a purchase.', 'हातमा रहेको मौज्दात सुरुको मौज्दातको रूपमा राखिन्छ।')}</p></>}
     <div className="quick-add-actions">
       <Button type="button" busy={busy} disabled={name.trim().length < 2} onClick={add}><Plus size={15}/>{t('Add product', 'वस्तु थप्नुहोस्')}</Button>
@@ -140,7 +142,7 @@ export function ProductPicker({ label, products, value, stock, usedIds, canCreat
   const selected = products.find(p => p.id === value);
   const [query, setQuery] = useState(''); const [open, setOpen] = useState(false); const [active, setActive] = useState(0);
   const results = useMemo(() => products.map(p => [p, score(p, query)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name)).slice(0, 8).map(([p]) => p), [products, query]);
-  const createRow = canCreate && query.trim().length >= 2 && !products.some(p => p.name.toLowerCase() === query.trim().toLowerCase());
+  const createRow = canCreate && query.trim().length >= 2 && !products.some(p => [p.name, p.sku || ''].some(v => v.toLowerCase() === query.trim().toLowerCase()));
   const count = results.length + (createRow ? 1 : 0);
   useEffect(() => { setActive(0); }, [query]);
   function choose(index: number) {

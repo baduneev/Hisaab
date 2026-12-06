@@ -5,7 +5,7 @@ import fs from 'node:fs';
 
 const base = process.argv[2] || 'http://127.0.0.1:8018';
 const audit = fs.readFileSync(new URL('./contrast-check.js', import.meta.url), 'utf8');
-const routes = ['/', '/sales', '/purchases', '/contacts', '/inventory', '/accounting', '/reports', '/insights', '/settings', '/new/sale', '/new/purchase', '/new/receipt', '/search?q=rice'];
+const routes = ['/', '/sales', '/purchases', '/contacts', '/inventory', '/accounting', '/reports', '/insights', '/settings', '/new/sale', '/new/purchase', '/new/receipt', '/search?q=rice', '/jobs'];
 const browser = await chromium.launch();
 let failures = 0;
 for (const theme of ['light', 'dark']) for (const [w, h] of [[375, 812], [1440, 900]]) {

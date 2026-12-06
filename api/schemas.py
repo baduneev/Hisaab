@@ -136,6 +136,15 @@ class DocumentIn(Input):
         return self
 
 
+JobStatus = Literal["received", "designing", "printing", "ready", "delivered", "cancelled"]
+
+
+class JobIn(BaseModel):
+    """Set or clear job tracking on a sales order or invoice. Does not touch the books."""
+    status: JobStatus | None
+    delivery_date: date | None = None
+
+
 class DocumentOut(BaseModel):
     id: str
     kind: Kind
@@ -151,6 +160,8 @@ class DocumentOut(BaseModel):
     outstanding: str
     payload: dict
     version: int
+    job_status: str | None = None
+    delivery_date: str | None = None
     created_at: str
     posted_at: str | None
 
@@ -159,6 +170,9 @@ class CompanyIn(Input):
     name: str = Field(min_length=2, max_length=180)
     pan: str = Field(default="", pattern=r"^(\d{9})?$")
     address: str = Field(default="", max_length=300)
+    phone: str = Field(default="", max_length=40)
+    email: str = Field(default="", max_length=254)
+    invoice_note: str = Field(default="", max_length=600)
     vat_registered: bool = False
 
 
