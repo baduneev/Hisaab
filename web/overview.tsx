@@ -4,7 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Boxes, CheckCheck, ChevronRight, Landmark,
 import { DateText, useApp, useData, useDayLabels } from './context';
 import { npr, num, type Summary } from './api';
 import { Empty, PageHeading, QueryState } from './components';
-import { AreaTrend, CountMoney, CountNumber, Donut, Gauge } from './charts';
+import { AreaTrend, Money,  Donut, Gauge } from './charts';
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
@@ -80,7 +80,7 @@ export function Overview() {
         <section className="card balance-card" aria-labelledby="balance-title">
           <div className="balance-main">
             <h2 id="balance-title" className="card-kicker">{t('Cash and bank, all accounts', 'नगद र बैंक, सबै खाता')}</h2>
-            <CountMoney value={data.cash} className="hero-figure"/>
+            <Money value={data.cash} className="hero-figure"/>
             <p className="balance-sub"><span className={net < 0 ? 'chip chip-risk' : 'chip chip-good'}>{net < 0 ? <ArrowDownLeft size={14}/> : <ArrowUpRight size={14}/>}{npr(net)}</span>{t('net profit', 'खुद नाफा')} {when}</p>
             {canRecord && <div className="balance-actions"><Link className="button quiet" to="/new/receipt"><ArrowDownLeft size={16}/>{t('Record receipt', 'प्राप्ति लेख्नुहोस्')}</Link><Link className="button quiet" to="/new/payment"><ArrowUpRight size={16}/>{t('Record payment', 'भुक्तानी लेख्नुहोस्')}</Link></div>}
           </div>
@@ -99,8 +99,8 @@ export function Overview() {
 
         <section className="card collect-card" aria-labelledby="collect-health">
           <div className="card-head"><h2 id="collect-health">{t('To collect', 'उठाउन बाँकी')}</h2><span className={overdueShare > 0.25 ? 'chip chip-risk' : 'chip chip-good'}>{overdueShare > 0.25 ? t('Follow up', 'फलोअप गर्नुहोस्') : t('Healthy', 'राम्रो')}</span></div>
-          <Gauge value={overdueShare} tone={overdueShare > 0.25 ? 'risk' : 'good'} label={t(`${Math.round(overdueShare * 100)}% of the balance to collect is overdue`, `उठाउन बाँकीको ${Math.round(overdueShare * 100)}% भाका नाघेको`)}><strong><CountNumber value={Math.round(overdueShare * 100)} suffix="%" delay={300}/></strong><span>{t('overdue', 'भाका नाघेको')}</span></Gauge>
-          <CountMoney value={data.receivables} className="mid-figure center" delay={200}/>
+          <Gauge value={overdueShare} tone={overdueShare > 0.25 ? 'risk' : 'good'} label={t(`${Math.round(overdueShare * 100)}% of the balance to collect is overdue`, `उठाउन बाँकीको ${Math.round(overdueShare * 100)}% भाका नाघेको`)}><strong>{Math.round(overdueShare * 100)}%</strong><span>{t('overdue', 'भाका नाघेको')}</span></Gauge>
+          <Money value={data.receivables} className="mid-figure center"/>
           <dl className="split-figures"><div><dt><i className="dot late"/>{t('Overdue', 'भाका नाघेको')}</dt><dd className={overdue > 0 ? 'at-risk' : ''}>{npr(overdue)}</dd></div><div><dt><i className="dot fine"/>{t('Not yet due', 'भाका बाँकी')}</dt><dd>{npr(Math.max(receivable - overdue, 0))}</dd></div></dl>
           {(() => { const late = data.collections.filter(c => c.days_overdue > 0); if (!late.length) return null; const n = late.length, people = new Set(late.map(c => c.contact_id)).size, oldest = Math.max(...late.map(c => c.days_overdue)); return <p className="collect-count">{t(`${n} ${n === 1 ? 'invoice' : 'invoices'} overdue from ${people} ${people === 1 ? 'customer' : 'customers'}. The oldest is ${oldest} days late.`, `${people} ग्राहकका ${n} बीजकको भाका नाघेको छ। सबैभन्दा पुरानो ${oldest} दिन ढिला छ।`)}</p>; })()}
           <Link className="text-link collect-link" to="/reports?tab=receivables">{t('Receivables aging', 'उठाउन बाँकीको उमेर')}<ChevronRight size={15}/></Link>
@@ -114,7 +114,7 @@ export function Overview() {
 
         <section className="card spend-card" aria-labelledby="spend-title">
           <div className="card-head"><div><h2 id="spend-title">{t('Where the sales went', 'बिक्री कहाँ गयो')}</h2><p>{t('Each rupee sold', 'बिक्रीको प्रत्येक रुपैयाँ')} {when}</p></div></div>
-          {!sales ? <Empty title={t('No sales yet', 'बिक्री छैन')} description={t('Post an invoice to see how each rupee splits.', 'बीजक प्रविष्ट गरेपछि यहाँ देखिन्छ।')}/> : <><Donut parts={spend.map((row, i) => ({ value: row.value, className: `seg-${i}` }))} label={t('Split of sales into cost of goods, expenses and net profit', 'बिक्रीको लागत, खर्च र नाफामा बाँडफाँट')}><span>{t('Sold', 'बिक्री')}</span><CountMoney value={sales} delay={200}/></Donut>
+          {!sales ? <Empty title={t('No sales yet', 'बिक्री छैन')} description={t('Post an invoice to see how each rupee splits.', 'बीजक प्रविष्ट गरेपछि यहाँ देखिन्छ।')}/> : <><Donut parts={spend.map((row, i) => ({ value: row.value, className: `seg-${i}` }))} label={t('Split of sales into cost of goods, expenses and net profit', 'बिक्रीको लागत, खर्च र नाफामा बाँडफाँट')}><span>{t('Sold', 'बिक्री')}</span><Money value={sales}/></Donut>
           <ul className="donut-legend">{spend.map((row, i) => <li key={row.label}><i className={`dot seg-${i}`}/><span>{row.label}</span><strong className={row.value < 0 ? 'at-risk' : ''}>{npr(row.value)}</strong><small>{Math.round((row.value / sales) * 100)}%</small></li>)}</ul></>}
           <Link className="text-link" to="/reports?tab=profit">{t('Profit and loss', 'नाफा नोक्सान')}<ChevronRight size={15}/></Link>
         </section>

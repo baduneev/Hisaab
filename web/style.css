@@ -770,3 +770,16 @@ a.workspace strong { color: var(--color-on-deep); } a.workspace span { color: va
   .day-book .cell-doc .record-link { white-space: nowrap; }
   .day-book .cell-doc small { display: block; margin-left: 0; }
 }
+
+/* Compact desktop density. Viewport units need to cover the physical window
+   even when the root's CSS pixels are scaled. */
+@media screen and (min-width: 961px) {
+  :root {
+    --desktop-scale: 0.9;
+    --desktop-height: calc(100dvh / var(--desktop-scale));
+    zoom: var(--desktop-scale);
+  }
+
+  .app-shell, .auth-page, .startup { min-height: var(--desktop-height); }
+  .sidebar { height: calc(var(--desktop-height) - 28px); }
+}

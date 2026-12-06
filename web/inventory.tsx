@@ -5,7 +5,7 @@ import { Boxes, Plus } from 'lucide-react';
 import { npr, num, send, type Product, type Stock, type Warehouse } from './api';
 import { useApp, useData, DateText, refreshCompany } from './context';
 import { Button, Empty, ErrorNotice, Field, Modal, PageHeading, QueryState, SearchInput, Select } from './components';
-import { CountMoney, Donut, StackBar } from './charts';
+import { Money, Donut, StackBar } from './charts';
 
 function ProductForm({onClose}:{onClose:()=>void}) {
   const {t,me}=useApp();const cache=useQueryClient();const mutation=useMutation({mutationFn:(value:unknown)=>send('/products',value),onSuccess:()=>{refreshCompany(cache,me.tenant_id);onClose();}});
@@ -29,7 +29,7 @@ function InventoryCharts({rows,finance}:{rows:StockRow[];finance:boolean}) {
       <div className="cover-key"><span><i className="dot" style={{background:'#e0a526'}}/>{t('Below reorder level','न्यूनतमभन्दा कम')}</span><span><i className="dot fine"/>{t('Enough stock','पर्याप्त')}</span><span><i className="mark-key"/>{t('Reorder level','न्यूनतम तह')}</span></div>
     </section>}
     {finance&&total>0&&<section className="card" aria-labelledby="value-title"><div className="card-head"><div><h2 id="value-title">{t('Where the stock value sits','मौज्दात मूल्य कहाँ छ')}</h2><p>{t('At moving average cost','चल औसत लागतमा')}</p></div></div>
-      <Donut label={categories.map(([c,v])=>`${c} ${npr(v)}`).join(', ')} parts={categories.map(([,v],i)=>({value:v,className:`seg-${i}`}))}><span>{t('Stock value','मौज्दात मूल्य')}</span><CountMoney value={total}/></Donut>
+      <Donut label={categories.map(([c,v])=>`${c} ${npr(v)}`).join(', ')} parts={categories.map(([,v],i)=>({value:v,className:`seg-${i}`}))}><span>{t('Stock value','मौज्दात मूल्य')}</span><Money value={total}/></Donut>
       <ul className="donut-legend">{categories.map(([c,v],i)=><li key={c}><i className={`dot seg-${i}`}/><span>{c}</span><strong>{npr(v)}</strong><small>{Math.round(v/total*100)}%</small></li>)}</ul>
       {places.length>1&&<><p className="split-label">{t('By warehouse','गोदाम अनुसार')}</p><StackBar label={t('Stock value by warehouse','गोदाम अनुसार मौज्दात मूल्य')} parts={places.map(([w,v],i)=>({key:w,label:w,value:v,cls:`p${i}`}))}/></>}
     </section>}

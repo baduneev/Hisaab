@@ -1,39 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { npr } from './api';
 
-/* Motion follows Design_Inspirations/insp_10: cards rise in sequence, numbers count up,
-   lines draw left to right, gauges and donuts sweep. Everything settles at once when the
-   person has asked for reduced motion. */
-const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-export function useCountUp(target: number, duration = 1100, delay = 0) {
-  const [value, setValue] = useState(() => (reduced() ? target : 0));
-  const from = useRef(0);
-  useEffect(() => {
-    if (reduced()) { setValue(target); return; }
-    let frame = 0; const start = performance.now() + delay; const origin = from.current;
-    const tick = (now: number) => {
-      const p = Math.min(Math.max((now - start) / duration, 0), 1);
-      const eased = 1 - Math.pow(1 - p, 3);
-      setValue(origin + (target - origin) * eased);
-      if (p < 1) frame = requestAnimationFrame(tick); else from.current = target;
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, duration, delay]);
-  return value;
-}
-
-/* A rupee figure that counts up, with paisa set smaller. */
-export function CountMoney({ value, className = '', delay = 0 }: { value: string | number; className?: string; delay?: number }) {
-  const n = useCountUp(Number(value), 1100, delay);
-  const text = npr(Math.round(n * 100) / 100); const dot = text.lastIndexOf('.');
-  return <span className={`money ${className}`} aria-label={npr(value)}><span aria-hidden="true">{dot > 0 ? <>{text.slice(0, dot)}<small>{text.slice(dot)}</small></> : text}</span></span>;
-}
-
-export function CountNumber({ value, suffix = '', delay = 0 }: { value: number; suffix?: string; delay?: number }) {
-  const n = useCountUp(value, 1100, delay);
-  return <>{Math.round(n)}{suffix}</>;
+/* Display posted balances at their actual value on every render. */
+export function Money({ value, className = '' }: { value: string | number; className?: string }) {
+  const text = npr(value);
+  const dot = text.lastIndexOf('.');
+  return <span className={`money ${className}`} aria-label={text}><span aria-hidden="true">{dot > 0 ? <>{text.slice(0, dot)}<small>{text.slice(dot)}</small></> : text}</span></span>;
 }
 
 const short = (v: number) => Math.abs(v) >= 100000 ? `${(v / 100000).toFixed(v % 100000 ? 1 : 0)}L` : Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v));
