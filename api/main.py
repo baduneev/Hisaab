@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import io
@@ -10,7 +10,7 @@ import secrets
 import time
 from pathlib import Path
 from typing import Annotated, get_args
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select, text, func
@@ -23,6 +23,7 @@ from .calendar import calendar_info, calendar_range, today
 from .security import password_hash, verify_password, authenticated, new_session, require, OPERATIONS, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
 from .admin import create_company, CompanyExists
+from .mailer import send_email, check_mail_settings
 
 logger = logging.getLogger("hisaab")
 
@@ -50,6 +51,9 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     app = FastAPI(title="Hisaab Accounting API", version="0.1.0", lifespan=lifespan, description="Tenant-scoped accounting API. Posting requires an Idempotency-Key. Monetary values are decimal strings.")
     app.state.engine, app.state.session_factory = engine, factory
     app.state.testing = testing
+    app.state.outbox = [] if testing else None  # tests read sent emails here
+    if not testing:
+        check_mail_settings()
 
     @app.middleware("http")
     async def guard_requests(request: Request, call_next):
@@ -107,6 +111,9 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         "account": FailureLimiter(10),     # failed sign-ins for one email, from anywhere
         "register": FailureLimiter(10),    # every registration attempt from one address
         "password": FailureLimiter(10),    # wrong current passwords for one signed-in user
+        "reset_ip": FailureLimiter(10),    # every reset-link request from one address
+        "reset_account": FailureLimiter(3),  # every reset-link request for one email, existing or not
+        "reset_token": FailureLimiter(20), # invalid or expired reset tokens from one address
     }
 
     def client_ip(request):
@@ -171,6 +178,73 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
                 db.delete(auth)
         response.delete_cookie("hisaab_session", path="/")
         return {"signed_out": True}
+
+    # Password reset by email. The request answers the same way whether or not the
+    # email has an account, and the email is sent after the response, so neither the
+    # message nor the timing tells anyone which addresses are registered.
+
+    def reset_lookup(db, token):
+        record = db.get(m.PasswordResetToken, hashlib.sha256(token.encode()).hexdigest())
+        if record and record.expires_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc):
+            user = db.get(m.User, record.user_id)
+            if user and user.active:
+                return record, user
+        return None, None
+
+    def invalid_reset(request):
+        limits["reset_token"].fail(client_ip(request))
+        return HTTPException(400, "This reset link has expired or was already used. Request a new link.")
+
+    @app.post("/api/v1/auth/password-reset", status_code=202)
+    def request_password_reset(data: s.ResetRequest, request: Request, tasks: BackgroundTasks, db: DB):
+        ip, account = client_ip(request), data.email.strip().lower()
+        refuse_if_blocked(("reset_ip", ip), ("reset_account", account))
+        limits["reset_ip"].fail(ip)
+        limits["reset_account"].fail(account)
+        user = db.scalar(select(m.User).where(m.User.email == account, m.User.active == True))
+        if user:
+            # A new link replaces any earlier one, so only the latest email works.
+            db.execute(delete(m.PasswordResetToken).where(m.PasswordResetToken.user_id == user.id))
+            token = secrets.token_urlsafe(32)
+            minutes = settings.password_reset_minutes
+            db.add(m.PasswordResetToken(token_hash=hashlib.sha256(token.encode()).hexdigest(), user_id=user.id, expires_at=datetime.now(timezone.utc) + timedelta(minutes=minutes)))
+            # The token travels in the URL fragment, which browsers never send to a server or in a Referer.
+            link = f"{settings.app_url.rstrip('/')}/reset-password#token={token}"
+            body = (f"Hello {user.name},\n\nWe received a request to reset the password for your Hisaab account ({user.email}).\n\n"
+                    f"Choose a new password here. The link works once, for {minutes} minutes:\n{link}\n\n"
+                    "If you didn't ask for this, ignore this email. Your password stays the same.\n\nHisaab")
+            tasks.add_task(send_email, user.email, "Reset your Hisaab password", body, app.state.outbox)
+        return {"detail": "If an account uses that email, a reset link is on its way.", "minutes": settings.password_reset_minutes}
+
+    @app.post("/api/v1/auth/password-reset/check")
+    def check_password_reset(data: s.ResetToken, request: Request, db: DB):
+        refuse_if_blocked(("reset_token", client_ip(request)))
+        record, user = reset_lookup(db, data.token)
+        if not record:
+            raise invalid_reset(request)
+        return {"email": user.email}
+
+    @app.post("/api/v1/auth/password-reset/confirm")
+    def confirm_password_reset(data: s.ResetConfirm, request: Request, tasks: BackgroundTasks, db: DB):
+        refuse_if_blocked(("reset_token", client_ip(request)))
+        record, user = reset_lookup(db, data.token)
+        if not record:
+            raise invalid_reset(request)
+        # Claim the token by deleting it; of two simultaneous submissions only one deletes a row.
+        claimed = db.execute(delete(m.PasswordResetToken).where(m.PasswordResetToken.token_hash == record.token_hash)).rowcount
+        if claimed != 1:
+            raise invalid_reset(request)
+        db.execute(delete(m.PasswordResetToken).where(m.PasswordResetToken.user_id == user.id))
+        user.password_hash = password_hash(data.password)
+        end_sessions(db, user.id)
+        a.audit(db, user, "user.password_reset_by_email", user.id)
+        limits["account"].clear(user.email)
+        when = datetime.now(timezone(timedelta(hours=5, minutes=45))).strftime("%d %b %Y at %H:%M")
+        body = (f"Hello {user.name},\n\nThe password for your Hisaab account ({user.email}) was changed on {when}, Nepal time. "
+                "You've been signed out on every device.\n\n"
+                "If you didn't make this change, contact your company's Owner or Hisaab support straight away.\n\nHisaab")
+        tasks.add_task(send_email, user.email, "Your Hisaab password was changed", body, app.state.outbox)
+        return {"email": user.email, "signed_out": True}
 
     @app.get("/api/v1/me")
     def me(db: DB, user: USER):

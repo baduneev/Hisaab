@@ -14,6 +14,18 @@ class Settings(BaseSettings):
     ai_model: str = ""
     ai_daily_limit: int = 25
     session_hours: int = 12
+    # Public address people open in their browser; reset links point here.
+    app_url: str = "http://127.0.0.1:5188"
+    # "console" prints emails to the API log (development); "resend" or "smtp" sends them.
+    mail_backend: str = "console"
+    resend_api_key: str = ""
+    mail_from: str = "Hisaab <no-reply@localhost>"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = True
+    password_reset_minutes: int = 30
 
 
 settings = Settings()
