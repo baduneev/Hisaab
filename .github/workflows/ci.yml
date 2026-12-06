@@ -36,6 +36,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - run: node scripts/contrast-audit.mjs http://127.0.0.1:8008
       - run: python scripts/check_books.py
       - uses: actions/upload-artifact@v4
         if: failure()

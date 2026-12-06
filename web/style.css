@@ -1013,3 +1013,9 @@ a.workspace strong { color: var(--color-on-deep); } a.workspace span { color: va
 .pick-create{color:var(--color-ink)}
 .pick-main small{color:var(--color-muted);opacity:1}
 .pick-list li.active,.pick-list li.active small{color:#14261d}
+
+/* Contrast fixes found by scripts/contrast-audit.mjs (WCAG AA 4.5:1 for text) */
+::placeholder { opacity: 1; }
+:root[data-theme="dark"] input::placeholder, :root[data-theme="dark"] textarea::placeholder { color: #9fb5a8; }
+.nav a.active .nav-label, .nav-link.active .nav-label, [aria-current="page"] .nav-label { color: #eaf6da; border-color: rgba(234,246,218,.45); }
+.footer-divider { color: var(--color-muted); }
