@@ -1521,6 +1521,21 @@
         }
       }
     },
+    "/api/v1/exports/workbook": {
+      "get": {
+        "summary": "Export Workbook",
+        "description": "Every record and the main reports as one Excel file, for the company's own backups.",
+        "operationId": "export_workbook_api_v1_exports_workbook_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/calendar": {
       "get": {
         "summary": "Calendar",

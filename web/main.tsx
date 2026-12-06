@@ -8,6 +8,7 @@ import { AppProvider, useApp } from './context';
 import { Button, ErrorNotice, Field, Loading, Success } from './components';
 import { PageSkeleton, TopProgress, track } from './progress';
 import { Overview } from './overview';
+import { BackupProvider } from './backup';
 import '@fontsource-variable/plus-jakarta-sans/index.css';
 import '@fontsource-variable/anek-devanagari/standard.css';
 import './style.css';
@@ -254,7 +255,7 @@ function App() {
     if (session.error instanceof ApiError && session.error.status === 401) return <SignIn expired={expired}/>;
     return <div className="startup"><h1>Couldn’t connect to Hisaab</h1><p>Check your connection and make sure the API is running.</p><Button onClick={() => session.refetch()}>Try again</Button></div>;
   }
-  return <AppProvider me={session.data}><Boundary><Shell/></Boundary></AppProvider>;
+  return <AppProvider me={session.data}><BackupProvider><Boundary><Shell/></Boundary></BackupProvider></AppProvider>;
 }
 
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><BrowserRouter><App/></BrowserRouter></QueryClientProvider>);

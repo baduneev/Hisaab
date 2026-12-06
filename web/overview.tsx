@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Boxes, CheckCheck, ChevronRight, Landmark,
 import { DateText, useApp, useData, useDayLabels } from './context';
 import { npr, num, type Summary } from './api';
 import { Empty, PageHeading, QueryState } from './components';
+import { BackupButton } from './backup';
 import { AreaTrend, Money,  Donut, Gauge } from './charts';
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -60,7 +61,7 @@ export function Overview() {
   const canInvoice = ['Owner', 'Accountant', 'Sales'].includes(me.role);
   const canRecord = me.role !== 'Viewer';
   const when = period === 'current' ? t('this month', 'यो महिना') : t('last month', 'गत महिना');
-  return <><PageHeading title={`${greeting(t)}, ${me.name.split(' ')[0]}`} description={t(`Here is where ${me.company.name} stands today.`, `${me.company.name} को आजको अवस्था यहाँ छ।`)} action={<div className="heading-actions"><div className="segmented" role="group" aria-label={t('Report period', 'प्रतिवेदन अवधि')}>{(['current', 'previous'] as const).map(p => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}>{p === 'current' ? t('This month', 'यो महिना') : t('Last month', 'गत महिना')}</button>)}</div>{canInvoice && <Link className="button" to="/new/sale"><Plus size={17}/>{t('New invoice', 'नयाँ बीजक')}</Link>}</div>}/>
+  return <><PageHeading title={`${greeting(t)}, ${me.name.split(' ')[0]}`} description={t(`Here is where ${me.company.name} stands today.`, `${me.company.name} को आजको अवस्था यहाँ छ।`)} action={<div className="heading-actions"><div className="segmented" role="group" aria-label={t('Report period', 'प्रतिवेदन अवधि')}>{(['current', 'previous'] as const).map(p => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}>{p === 'current' ? t('This month', 'यो महिना') : t('Last month', 'गत महिना')}</button>)}</div><BackupButton/>{canInvoice && <Link className="button" to="/new/sale"><Plus size={17}/>{t('New invoice', 'नयाँ बीजक')}</Link>}</div>}/>
     <QueryState query={query}>{data => {
       const sales = Number(data.sales), net = Number(data.net_profit);
       const receivable = Math.max(Number(data.receivables), 0);
