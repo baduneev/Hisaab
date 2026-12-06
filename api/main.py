@@ -249,12 +249,13 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.get("/api/v1/contacts")
     def contacts(db: DB, user: USER):
         result = []
+        owed = reports.contact_balances(db, user.tenant_id) if user.role != "Warehouse" else {}
         for row in db.scalars(select(m.Contact).where(m.Contact.tenant_id == user.tenant_id).order_by(m.Contact.name)):
             if user.role == "Sales" and row.kind == "supplier":
                 continue
             value = {"id": row.id, **{key: getattr(row, key) for key in s.ContactIn.model_fields}}
             if user.role != "Warehouse":
-                value["balance"] = str(reports.contact_balance(db, user.tenant_id, row.id))
+                value["balance"] = str(owed.get(row.id, a.money(a.ZERO)))
             result.append(value)
         return result
 
