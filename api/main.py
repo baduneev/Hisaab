@@ -17,8 +17,11 @@ from sqlalchemy import delete, select, text, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import settings
-from . import models as m, schemas as s, accounting as a, reports, insights, imports
-from .ratelimit import FailureLimiter
+from . import models as m, schemas as s, accounting as a, reports, insights, imports, workbook
+from .ratelimit import FailureLimiter, SharedFailureLimiter
+from . import challenge as pow_check
+import os
+import secrets as _secrets
 from .calendar import calendar_info, calendar_range, today
 from .security import password_hash, verify_password, authenticated, new_session, require, OPERATIONS, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
@@ -106,18 +109,38 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     # Only failures count, so a busy office sharing one address is never locked out by
     # its own successful sign-ins. Behind the proxy, request.client is the real client
     # address (uvicorn applies X-Forwarded-For from FORWARDED_ALLOW_IPS peers).
+    on_vercel = bool(os.environ.get("VERCEL")) and not testing
+    shared = (settings.shared_rate_limits or on_vercel) and not testing
+    limit = (lambda name, n: SharedFailureLimiter(factory, name, n)) if shared else (lambda name, n: FailureLimiter(n))
     limits = app.state.limits = {
-        "ip": FailureLimiter(30),          # failed sign-ins from one address
-        "account": FailureLimiter(10),     # failed sign-ins for one email, from anywhere
-        "register": FailureLimiter(10),    # every registration attempt from one address
-        "password": FailureLimiter(10),    # wrong current passwords for one signed-in user
-        "reset_ip": FailureLimiter(10),    # every reset-link request from one address
-        "reset_account": FailureLimiter(3),  # every reset-link request for one email, existing or not
-        "reset_token": FailureLimiter(20), # invalid or expired reset tokens from one address
+        "ip": limit("ip", 30),            # failed sign-ins from one address
+        "account": limit("account", 10),  # failed sign-ins for one email, from anywhere
+        "register": limit("register", 10),  # every registration attempt from one address
+        "password": limit("password", 10),  # wrong current passwords for one signed-in user
+        "reset_ip": limit("reset_ip", 10),  # every reset-link request from one address
+        "reset_account": limit("reset_account", 3),  # every reset-link request for one email, existing or not
+        "reset_token": limit("reset_token", 20),  # invalid or expired reset tokens from one address
     }
+    challenge_on = settings.auth_challenge and not testing
+    challenge_secret = settings.auth_challenge_secret or _secrets.token_hex(32)
+    app.state.challenge = {"enabled": challenge_on, "secret": challenge_secret}
 
     def client_ip(request):
+        # Vercel's edge sets x-real-ip itself and overwrites anything the client sent.
+        if on_vercel and request.headers.get("x-real-ip"):
+            return request.headers["x-real-ip"]
         return request.client.host if request.client else "unknown"
+
+    def challenge_bits(ip):
+        return pow_check.HARD_BITS if limits["ip"].count(ip) >= 5 or limits["reset_ip"].count(ip) >= 5 else pow_check.BASE_BITS
+
+    def require_human(request, ip):
+        state = app.state.challenge
+        if not state["enabled"]:
+            return
+        proof = request.headers.get("x-hisaab-proof", "")
+        if not pow_check.verify(state["secret"], proof, challenge_bits(ip), factory):
+            raise HTTPException(428, "Security check expired. Try again.")
 
     def refuse_if_blocked(*checks):
         for kind, key in checks:
@@ -147,6 +170,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if not registration_open:
             raise HTTPException(403, "New workspaces are created by your administrator. Ask them for an account.")
         refuse_if_blocked(("register", client_ip(request)))
+        require_human(request, client_ip(request))
         limits["register"].fail(client_ip(request))
         try:
             user = create_company(db, data)
@@ -155,10 +179,18 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         session_cookie(response, new_session(db, user, settings.session_hours))
         return user_info(db, user)
 
+    @app.get("/api/v1/auth/challenge")
+    def auth_challenge(request: Request, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        if not app.state.challenge["enabled"]:
+            return {"challenge": "", "bits": 0, "expires_in": 0}
+        return pow_check.issue(app.state.challenge["secret"], challenge_bits(client_ip(request)))
+
     @app.post("/api/v1/auth/login")
     def login(data: s.Login, request: Request, response: Response, db: DB):
         ip, account = client_ip(request), data.email.lower()
         refuse_if_blocked(("ip", ip), ("account", account))
+        require_human(request, ip)
         user = db.scalar(select(m.User).where(m.User.email == account, m.User.active == True))
         valid = verify_password(data.password, user.password_hash) if user else verify_password(data.password, "scrypt$missing$" + "0" * 128)
         if not user or not valid:
@@ -199,6 +231,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def request_password_reset(data: s.ResetRequest, request: Request, tasks: BackgroundTasks, db: DB):
         ip, account = client_ip(request), data.email.strip().lower()
         refuse_if_blocked(("reset_ip", ip), ("reset_account", account))
+        require_human(request, ip)
         limits["reset_ip"].fail(ip)
         limits["reset_account"].fail(account)
         user = db.scalar(select(m.User).where(m.User.email == account, m.User.active == True))
@@ -357,6 +390,21 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         db.flush()
         a.audit(db, user, "contact.created", row.id)
         return {"id": row.id, **data.model_dump(mode="json")}
+
+    WALK_IN = "Walk-in customer"
+
+    @app.post("/api/v1/contacts/walk-in")
+    def walk_in_contact(db: DB, user: USER):
+        """The shared customer for counter sales where the buyer gives no name. Created on first use."""
+        require(user, {"Owner", "Accountant", "Sales"})
+        row = db.scalar(select(m.Contact).where(m.Contact.tenant_id == user.tenant_id, m.Contact.name == WALK_IN, m.Contact.kind == "customer"))
+        if row is None:
+            row = m.Contact(tenant_id=user.tenant_id, name=WALK_IN, kind="customer", credit_days=0)
+            db.add(row)
+            db.flush()
+            a.audit(db, user, "contact.created", row.id)
+            db.commit()
+        return {"id": row.id, "name": row.name, "kind": row.kind, "pan": row.pan, "phone": row.phone, "email": row.email, "address": row.address, "credit_days": row.credit_days}
 
     @app.get("/api/v1/contacts/{contact_id}/statement")
     def statement(contact_id: str, db: DB, user: USER):
@@ -567,6 +615,15 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
                 writer.writerow({k: ("'" + str(v)) if str(v).startswith(("=", "+", "-", "@", "\t", "\r")) else v for k, v in value.items()})
         return Response(content.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
 
+    @app.get("/api/v1/exports/workbook", response_class=Response, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}}}})
+    def export_workbook(db: DB, user: USER):
+        """Every record and the main reports as one Excel file, for the company's own backups."""
+        require(user, FINANCE)
+        content = workbook.build(db, user.tenant_id, user.name)
+        a.audit(db, user, "export.workbook", user.tenant_id, {"bytes": len(content)})
+        return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="hisaab-backup-{today().isoformat()}.xlsx"'})
+
     @app.get("/api/v1/calendar")
     def calendar(db: DB, user: USER, date: str = "", calendar: str = "ad"):
         return calendar_info(date or str(today()), calendar)
@@ -699,7 +756,8 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         from starlette.exceptions import HTTPException as StarletteHTTPException
         class SPAFiles(StaticFiles):
             async def get_response(self, path, scope):
-                if path.startswith("api/") or path.startswith("openapi"):
+                # Starlette passes an OS path here (backslashes on Windows), so normalise before matching.
+                if path.replace("\\", "/").startswith(("api/", "openapi")):
                     raise StarletteHTTPException(404)
                 try:
                     return await super().get_response(path, scope)
