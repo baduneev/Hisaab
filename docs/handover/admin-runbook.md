@@ -31,4 +31,3 @@ Give the client both handover PDFs, this runbook, the operations contact, alert 
 
 ## Go/no-go evidence
 Record host/domain and deployed commit; HTTPS/health result; public signup denial; restart test; secret custodian and vault reference; backup prefix/lifecycle and unattended run; restored object and reconciliation; monitor ID and delivery confirmation; five role results; named account delivery confirmation; signed limitations and month-end date. Any unverified item stays open.
-
