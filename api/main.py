@@ -699,7 +699,8 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         from starlette.exceptions import HTTPException as StarletteHTTPException
         class SPAFiles(StaticFiles):
             async def get_response(self, path, scope):
-                if path.startswith("api/") or path.startswith("openapi"):
+                # Starlette passes an OS path here (backslashes on Windows), so normalise before matching.
+                if path.replace("\\", "/").startswith(("api/", "openapi")):
                     raise StarletteHTTPException(404)
                 try:
                     return await super().get_response(path, scope)
