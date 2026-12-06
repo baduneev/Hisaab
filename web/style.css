@@ -492,6 +492,8 @@ a:hover { color: var(--color-accent-2); }
   .mid-figure { font-size: 1.7rem; }
   .sales-chart .chart-label { font-size: 22px; }
   .page-heading h1 { font-size: 1.6rem; }
+  /* The desktop rule aligns the heading row to the bottom; stacked on phones that would push it right. */
+  .page-heading { align-items: stretch; }
   .heading-actions { flex-wrap: wrap; }
   .heading-actions .segmented { width: 100%; } .heading-actions .segmented button { flex: 1; justify-content: center; }
   .kpi { padding: 14px 16px; } .kpi-value { font-size: 1.2rem; }

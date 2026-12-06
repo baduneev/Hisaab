@@ -3,12 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Boxes, Plus } from 'lucide-react';
 import { npr, num, send, type Product, type Stock, type Warehouse } from './api';
-import { useApp, useData, DateText } from './context';
+import { useApp, useData, DateText, refreshCompany } from './context';
 import { Button, Empty, ErrorNotice, Field, Modal, PageHeading, QueryState, SearchInput, Select } from './components';
 import { CountMoney, Donut, StackBar } from './charts';
 
 function ProductForm({onClose}:{onClose:()=>void}) {
-  const {t,me}=useApp();const cache=useQueryClient();const mutation=useMutation({mutationFn:(value:unknown)=>send('/products',value),onSuccess:()=>{cache.invalidateQueries({queryKey:[me.tenant_id]});onClose();}});
+  const {t,me}=useApp();const cache=useQueryClient();const mutation=useMutation({mutationFn:(value:unknown)=>send('/products',value),onSuccess:()=>{refreshCompany(cache,me.tenant_id);onClose();}});
   return <Modal title={t('Add product','वस्तु थप्नुहोस्')} onClose={onClose}><form onSubmit={e=>{e.preventDefault();mutation.mutate(Object.fromEntries(new FormData(e.currentTarget)));}}><Field label={t('Product name','वस्तुको नाम')} name="name" required minLength={2} autoFocus/><div className="form-grid"><Field label="SKU" name="sku" required maxLength={60}/><Field label={t('Category','समूह')} name="category" defaultValue="General" required/><Field label={t('Base unit','आधार एकाइ')} name="unit" defaultValue="piece" required/><Field label={t('Sale price (NPR)','बिक्री मूल्य (रु.)')} name="sale_price" type="number" min="0" step="0.01" defaultValue="0" required/><Field label={t('Pack unit','प्याक एकाइ')} name="pack_unit" defaultValue="carton" required/><Field label={t('Base units per pack','एक प्याकमा आधार एकाइ')} name="pack_size" type="number" min="0.0001" step="0.0001" defaultValue="1" required/><Field label={t('Reorder level','न्यूनतम मौज्दात')} name="reorder_level" type="number" min="0" step="0.0001" defaultValue="0" required/></div><ErrorNotice error={mutation.error}/><div className="form-actions"><button className="button quiet" type="button" onClick={onClose}>{t('Cancel','रद्द')}</button><Button type="submit" busy={mutation.isPending}>{t('Save product','वस्तु राख्नुहोस्')}</Button></div></form></Modal>;
 }
 

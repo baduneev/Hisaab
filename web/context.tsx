@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import type { Me } from './api';
 import { api } from './api';
 
@@ -15,6 +15,12 @@ export function AppProvider({ me, children }: { me: Me; children: ReactNode }) {
   return <Context.Provider value={{ me, language, setLanguage, calendar, setCalendar, theme, setTheme, t: (en, ne) => language === 'ne' && ne ? ne : en }}>{children}</Context.Provider>;
 }
 export function useApp() { const value = useContext(Context); if (!value) throw new Error('Missing application session'); return value; }
+/* Refresh company data after a save. A first load still in flight would otherwise be
+   reused by invalidateQueries, and its snapshot predates the save; cancel it first. */
+export async function refreshCompany(cache: QueryClient, tenant: string) {
+  await cache.cancelQueries({ queryKey: [tenant] });
+  return cache.invalidateQueries({ queryKey: [tenant] });
+}
 export function useData<T>(path: string, enabled = true) { const { me } = useApp(); return useQuery({ queryKey: [me.tenant_id, path], queryFn: () => api<T>(path), enabled }); }
 const bsMonths = { en: ['Baisakh', 'Jestha', 'Asar', 'Shrawan', 'Bhadra', 'Asoj', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra'], ne: ['बैशाख', 'जेठ', 'असार', 'साउन', 'भदौ', 'असोज', 'कात्तिक', 'मंसिर', 'पुस', 'माघ', 'फागुन', 'चैत'] };
 /* "2083-08-23" -> "23 Mangsir 2083" (or "23 मंसिर 2083"). */

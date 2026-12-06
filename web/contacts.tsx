@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, Plus } from 'lucide-react';
 import { send, npr, type Contact, type Doc, type Aging } from './api';
-import { useApp, useData, useDayLabels, DateText } from './context';
+import { useApp, useData, useDayLabels, DateText, refreshCompany } from './context';
 import { AreaTrend, CountMoney, RankBars, StackBar } from './charts';
 import { Button, DocumentsTable, Empty, ErrorNotice, Field, Modal, PageHeading, QueryState, SearchInput, Select } from './components';
 
@@ -11,7 +11,7 @@ type Statement = { contact: Contact; balance:string; unallocated:string; documen
 
 function ContactForm({onClose}:{onClose:()=>void}) {
   const {t,me}=useApp(); const cache=useQueryClient();
-  const save=useMutation({mutationFn:(data:unknown)=>send('/contacts',data),onSuccess:()=>{cache.invalidateQueries({queryKey:[me.tenant_id]});onClose();}});
+  const save=useMutation({mutationFn:(data:unknown)=>send('/contacts',data),onSuccess:()=>{refreshCompany(cache,me.tenant_id);onClose();}});
   return <Modal title={t('Add contact','सम्पर्क थप्नुहोस्')} onClose={onClose}><form onSubmit={e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));save.mutate({...data,credit_days:Number(data.credit_days)});}}><div className="form-grid"><Field label={t('Contact name','सम्पर्क नाम')} name="name" required minLength={2} maxLength={180} autoFocus/><Select label={t('Contact type','सम्पर्क प्रकार')} name="kind"><option value="customer">{t('Customer','ग्राहक')}</option>{me.role!=='Sales'&&<><option value="supplier">{t('Supplier','आपूर्तिकर्ता')}</option><option value="both">{t('Customer and supplier','ग्राहक र आपूर्तिकर्ता')}</option></>}</Select><Field label={t('PAN (optional)','PAN (वैकल्पिक)')} name="pan" pattern="[0-9]{9}" maxLength={9} inputMode="numeric"/><Field label={t('Phone','फोन')} name="phone" type="tel" maxLength={40}/><Field label={t('Email','इमेल')} name="email" type="email"/><Field label={t('Credit days','उधारो दिन')} name="credit_days" type="number" min={0} max={365} defaultValue={30}/></div><Field label={t('Address','ठेगाना')} name="address" maxLength={300}/><ErrorNotice error={save.error}/><div className="form-actions"><Button type="button" className="button quiet" onClick={onClose}>{t('Cancel','रद्द')}</Button><Button type="submit" busy={save.isPending}>{t('Save contact','सम्पर्क राख्नुहोस्')}</Button></div></form></Modal>;
 }
 
