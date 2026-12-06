@@ -22,6 +22,7 @@ for (const theme of ['light', 'dark']) for (const [w, h] of [[375, 812], [1440, 
   // Open states: product search list, new-customer box, add/edit product modal.
   await page.goto(base + '/new/sale'); await page.waitForLoadState('networkidle');
   const box = page.getByRole('combobox', { name: 'Product 1', exact: true });
+  await box.waitFor({ timeout: 20000 });
   await box.click(); await check('picker open (empty query)');
   await box.fill('ric'); await check('picker with results');
   await page.keyboard.press('Escape');

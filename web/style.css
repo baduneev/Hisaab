@@ -1019,3 +1019,11 @@ a.workspace strong { color: var(--color-on-deep); } a.workspace span { color: va
 :root[data-theme="dark"] input::placeholder, :root[data-theme="dark"] textarea::placeholder { color: #9fb5a8; }
 .nav a.active .nav-label, .nav-link.active .nav-label, [aria-current="page"] .nav-label { color: #eaf6da; border-color: rgba(234,246,218,.45); }
 .footer-divider { color: var(--color-muted); }
+
+/* Invoice line: details sits on its own full-width row under the line; delete stays on the first row. */
+.line-item>.field:has(.line-description-input){grid-column:1/-1;margin-top:calc(var(--space-sm) * -1)}
+.line-item .line-description-input{width:100%}
+@media (min-width:1201px){.line-item>.remove-line{grid-column:6;grid-row:1}.line-item>.field:has(.line-description-input){grid-column:1/6}}
+.product-picker .pick-input{min-height:46px;border-radius:var(--radius-input)}
+.product-picker .pick-input input{font-size:.875rem}
+@media (max-width:640px){.product-picker .pick-input input{font-size:16px}}
