@@ -501,6 +501,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{doc_id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Ticket
+         * @description A job ticket for the production floor: items and job details, no prices.
+         */
+        get: operations["job_ticket_api_v1_documents__doc_id__ticket_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts": {
         parameters: {
             query?: never;
@@ -1228,6 +1248,32 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** PriceTier */
+        PriceTier: {
+            /** Min Quantity */
+            min_quantity: number | string;
+            /** Unit Price */
+            unit_price: number | string;
+        };
+        /**
+         * Pricing
+         * @description A price rule the invoice form applies; staff can still change the price on the line.
+         */
+        Pricing: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "area" | "tiers";
+            /**
+             * Area Unit
+             * @default sqft
+             * @enum {string}
+             */
+            area_unit: "sqft" | "sqm";
+            /** Tiers */
+            tiers?: components["schemas"]["PriceTier"][];
+        };
         /** ProductIn */
         ProductIn: {
             /** Name */
@@ -1269,6 +1315,7 @@ export interface components {
              * @default true
              */
             track_stock: boolean;
+            pricing?: components["schemas"]["Pricing"] | null;
         };
         /** Register */
         Register: {
@@ -2342,6 +2389,39 @@ export interface operations {
         };
     };
     pdf_api_v1_documents__doc_id__pdf_get: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_ticket_api_v1_documents__doc_id__ticket_get: {
         parameters: {
             query?: {
                 inline?: boolean;

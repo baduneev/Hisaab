@@ -31,6 +31,24 @@ for (const theme of ['light', 'dark']) for (const [w, h] of [[375, 812], [1440, 
   await page.goto(base + '/inventory'); await page.waitForLoadState('networkidle');
   const edit = page.getByRole('button', { name: /^Edit / }).first();
   if (await edit.count()) { await edit.click(); await check('edit product modal'); await page.keyboard.press('Escape'); }
+  // Price rules: the product form's size and quantity options, and the calculators on an invoice line.
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByRole('button', { name: 'By size' }).click(); await check('product priced by size');
+  await page.getByRole('button', { name: 'By quantity' }).click(); await check('product priced by quantity');
+  await page.keyboard.press('Escape');
+  const tag = `${theme}-${w}-${Date.now().toString(36)}`;
+  for (const [sku, pricing] of [[`AUD-A-${tag}`, { method: 'area', area_unit: 'sqft' }], [`AUD-T-${tag}`, { method: 'tiers', tiers: [{ min_quantity: '100', unit_price: '2' }, { min_quantity: '500', unit_price: '1.5' }] }]]) {
+    const made = await page.request.post(base + '/api/v1/products', { data: { name: `Audit ${sku}`, sku, unit: 'sq ft', sale_price: '25', track_stock: false, pricing } });
+    if (!made.ok()) throw new Error('could not add audit product ' + made.status());
+  }
+  await page.goto(base + '/new/quotation'); await page.waitForLoadState('networkidle');
+  for (const [line, sku] of [[1, `AUD-A-${tag}`], [2, `AUD-T-${tag}`]]) {
+    if (line === 2) await page.getByRole('button', { name: /Add line/ }).click();
+    const pick = page.getByRole('combobox', { name: `Product ${line}`, exact: true });
+    await pick.click(); await pick.fill(sku); await page.getByRole('option', { name: new RegExp(sku) }).first().click();
+  }
+  await page.getByLabel('Width 1').fill('10'); await page.getByLabel('Height 1').fill('4'); await page.getByLabel('Quantity 2').fill('600');
+  await check('invoice line calculators');
   await ctx.close();
 }
 await browser.close();

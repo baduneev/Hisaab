@@ -9,6 +9,7 @@ import logging
 import secrets
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, get_args
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -431,7 +432,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.post("/api/v1/products", status_code=201)
     def add_product(data: s.ProductIn, db: DB, user: USER):
         require(user, FINANCE | {"Warehouse"})
-        row = m.Product(tenant_id=user.tenant_id, **data.model_dump())
+        row = m.Product(tenant_id=user.tenant_id, **data.columns())
         db.add(row)
         db.flush()
         a.audit(db, user, "product.created", row.id)
@@ -447,7 +448,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
                 raise HTTPException(422, "This product still has stock. Sell, return or adjust it to zero before making it a service.")
         if data.sku != row.sku and db.scalar(select(m.Product.id).where(m.Product.tenant_id == user.tenant_id, m.Product.sku == data.sku)):
             raise HTTPException(409, "Another product already uses this SKU")
-        for key, value in data.model_dump().items():
+        for key, value in data.columns().items():
             setattr(row, key, value)
         db.flush()
         a.audit(db, user, "product.updated", row.id)
@@ -568,6 +569,29 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         contact = a.owned(db, m.Contact, doc.contact_id, user.tenant_id) if doc.contact_id else None
         filename = (doc.number or doc.id).replace("/", "-") + ".pdf"
         return Response(invoice_pdf(company, doc, contact, a.outstanding(db, doc) if doc.kind in {"sale", "purchase_bill"} and doc.status == "posted" else None), media_type="application/pdf", headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'})
+
+    @app.get("/api/v1/documents/{doc_id}/ticket")
+    def job_ticket(doc_id: str, db: DB, user: USER, inline: bool = False):
+        """A job ticket for the production floor: items and job details, no prices."""
+        doc = a.owned(db, m.Document, doc_id, user.tenant_id)
+        a.serialize_doc(db, doc, user)
+        if doc.kind not in {"sale", "quotation"}:
+            raise HTTPException(422, "Job tickets are made from invoices and quotations")
+        company = db.get(m.Tenant, user.tenant_id)
+        contact = a.owned(db, m.Contact, doc.contact_id, user.tenant_id) if doc.contact_id else None
+        # Drafts store product ids only; name and unit come from the product list.
+        products = {x.id: x for x in db.scalars(select(m.Product).where(m.Product.tenant_id == user.tenant_id))}
+        def readable(line):
+            product = products.get(line.get("product_id"))
+            if not product or line.get("name"):
+                return line
+            # A draft line keeps "base" or "pack"; show the product's own unit name.
+            unit = product.pack_unit if line.get("unit") == "pack" else product.unit
+            return {**line, "name": product.name, "unit": unit}
+        lines = [readable(line) for line in doc.payload.get("lines", [])]
+        view = SimpleNamespace(**{key: getattr(doc, key) for key in ["kind", "number", "date", "due_date", "delivery_date", "job_status"]}, payload={**doc.payload, "lines": lines})
+        filename = "ticket-" + (doc.number or doc.id).replace("/", "-") + ".pdf"
+        return Response(invoice_pdf(company, view, contact, ticket=True), media_type="application/pdf", headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'})
 
     @app.get("/api/v1/accounts")
     def accounts(db: DB, user: FIN):

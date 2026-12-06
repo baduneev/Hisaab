@@ -107,6 +107,9 @@ class Product(Base):
     # False for services and made-to-order work (printing jobs, design, delivery): sold at a price
     # set per invoice, never held in stock, so no stock check or cost of goods applies.
     track_stock: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # How invoices suggest a price: None (fixed sale_price), {"method": "area", "area_unit": "sqft"}
+    # (sale_price is the rate per square unit) or {"method": "tiers", "tiers": [...]} (unit price by quantity).
+    pricing: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class Document(Base):

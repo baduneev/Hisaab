@@ -89,7 +89,8 @@ def commit(db, user, batch_id, key):
     if batch.kind in {"products", "contacts"}:
         schema, model = (ProductIn, m.Product) if batch.kind == "products" else (ContactIn, m.Contact)
         for row in batch.rows:
-            db.add(model(tenant_id=user.tenant_id, **schema.model_validate(row).model_dump()))
+            item = schema.model_validate(row)
+            db.add(model(tenant_id=user.tenant_id, **(item.columns() if batch.kind == "products" else item.model_dump())))
     elif batch.kind == "opening_stock":
         for index, row in enumerate(batch.rows):
             doc = create_document(db, user, DocumentIn.model_validate(row))

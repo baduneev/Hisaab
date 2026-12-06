@@ -197,3 +197,79 @@ test('quantity arrows step by whole numbers and decimals can still be typed', as
   await expect(qty).toHaveValue('2.5');
   expect(await qty.evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(true);
 });
+
+test('size-priced banner works out square feet, prints a job ticket without prices', async ({ page }) => {
+  const sku = 'FLX-' + Date.now().toString(36);
+  await page.goto('/inventory');
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByLabel('Product name', { exact: true }).fill('Flex banner ' + sku);
+  await page.getByLabel('SKU', { exact: true }).fill(sku);
+  await page.getByText('Service or made-to-order').click();
+  await page.getByRole('button', { name: 'By size' }).click();
+  await expect(page.getByLabel('Base unit')).toHaveValue('sq ft');
+  await page.getByLabel('Rate per sq ft (NPR)').fill('25');
+  await page.getByRole('button', { name: 'Save product' }).click();
+  await expect(page.locator('.modal')).toHaveCount(0);
+
+  await page.goto('/new/sale');
+  await pickProduct(page, 1, sku);
+  await page.getByLabel('Width 1').fill('10');
+  await page.getByLabel('Height 1').fill('4');
+  await page.getByLabel('Copies 1').fill('2');
+  await expect(page.getByLabel('Quantity 1')).toHaveValue('80');
+  await expect(page.locator('.calc-result')).toContainText('Rs. 2,000');
+  await expect(page.getByLabel('Job details 1')).toHaveValue('10 × 4 ft, 2 copies');
+  // Inches convert to square feet: 36 x 24 in = 6 sq ft.
+  await page.getByLabel('Measured in 1').selectOption('in');
+  await page.getByLabel('Width 1').fill('36'); await page.getByLabel('Height 1').fill('24'); await page.getByLabel('Copies 1').fill('1');
+  await expect(page.getByLabel('Quantity 1')).toHaveValue('6');
+  await page.getByLabel('Job details 1').fill(await page.getByLabel('Job details 1').inputValue() + '; eyelets');
+  await page.getByLabel('Width 1').fill('48');
+  await expect(page.getByLabel('Job details 1')).toHaveValue('48 × 24 in; eyelets');
+  await page.getByRole('button', { name: /Save draft/ }).click();
+  await expect(page.getByRole('button', { name: 'Job ticket' })).toBeVisible();
+  const id = page.url().split('/').pop();
+  const ticket = await page.request.get(`/api/v1/documents/${id}/ticket?inline=true`);
+  expect(ticket.status()).toBe(200);
+  expect(ticket.headers()['content-type']).toContain('application/pdf');
+});
+
+test('quantity prices follow the quantity until a price is typed by hand', async ({ page }) => {
+  const sku = 'VC-' + Date.now().toString(36);
+  await page.goto('/inventory');
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByLabel('Product name', { exact: true }).fill('Visiting cards ' + sku);
+  await page.getByLabel('SKU', { exact: true }).fill(sku);
+  await page.getByText('Service or made-to-order').click();
+  await page.getByRole('button', { name: 'By quantity' }).click();
+  await page.getByLabel(/Price each, below/).fill('3');
+  await page.getByLabel(/^From quantity .* 1$/).fill('100'); await page.getByLabel('Price each (NPR) 1').fill('2');
+  await page.getByRole('button', { name: 'Add quantity price' }).click();
+  await page.getByLabel(/^From quantity .* 2$/).fill('500'); await page.getByLabel('Price each (NPR) 2').fill('1.6');
+  await page.getByRole('button', { name: 'Save product' }).click();
+  await expect(page.locator('.modal')).toHaveCount(0);
+
+  await page.goto('/new/quotation');
+  await pickProduct(page, 1, sku);
+  const qty = page.getByLabel('Quantity 1'), price = page.getByLabel('Unit price 1');
+  await qty.fill('50'); await expect(price).toHaveValue('3');
+  await qty.fill('100'); await expect(price).toHaveValue('2');
+  await qty.fill('1000'); await expect(price).toHaveValue('1.6');
+  await price.fill('1.5');
+  await qty.fill('600'); await expect(price).toHaveValue('1.5');
+  await page.getByRole('button', { name: 'Use Rs. 1.60 each' }).click();
+  await expect(price).toHaveValue('1.6');
+});
+
+test('appearance can follow the device', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/settings?tab=account');
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: 'Match device' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Match device' })).toHaveAttribute('aria-pressed', 'true');
+});

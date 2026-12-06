@@ -13,7 +13,12 @@ from .calendar import calendar_info
 from .accounting import money
 
 
-def invoice_pdf(tenant, doc, contact, balance=None):
+JOB_STAGES = {"received": "Received", "designing": "Designing", "printing": "Printing", "ready": "Ready for pickup", "delivered": "Delivered", "cancelled": "Cancelled"}
+
+
+def invoice_pdf(tenant, doc, contact, balance=None, ticket=False):
+    """An A4 invoice, quotation or voucher. With ticket=True, a job ticket for the production
+    floor instead: the same customer, items and job details, with no prices or totals."""
     buffer = BytesIO()
     font = "Helvetica"
     latin_path = Path(__file__).parent / "assets" / "NotoSans.ttf"
@@ -50,17 +55,27 @@ def invoice_pdf(tenant, doc, contact, balance=None):
     titles = {"sale": "Tax invoice" if doc.payload.get("tax_invoice") else "Invoice", "quotation": "Quotation", "receipt": "Payment receipt",
               "sale_return": "Credit note", "purchase_order": "Purchase order", "goods_receipt": "Goods received note", "purchase_bill": "Purchase bill",
               "payment": "Payment voucher", "purchase_return": "Debit note", "expense": "Expense voucher"}
-    title = titles.get(doc.kind, doc.kind.replace("_", " ").title())
+    title = "Job ticket" if ticket else titles.get(doc.kind, doc.kind.replace("_", " ").title())
     seller = [p(tenant.name, "Company"), p(tenant.address or "Nepal", "SmallMuted")]
     contact_line = "   ".join(x for x in [getattr(tenant, "phone", ""), getattr(tenant, "email", "")] if x)
     if contact_line:
         seller.append(p(contact_line, "SmallMuted"))
     if tenant.pan:
         seller.append(p(f"PAN {tenant.pan}", "SmallMuted"))
-    meta = [p(title, "Title2"), p(doc.number or "Draft", "Right"), p(f"Date {info['ad']} (BS {info['bs']})", "RightMuted")]
-    if doc.due_date and doc.due_date != doc.date and doc.kind in {"sale", "purchase_bill"}:
+    meta = [p(title, "Title2"), p(doc.number or "Draft", "Right"), p(f"{'Received' if ticket else 'Date'} {info['ad']} (BS {info['bs']})", "RightMuted")]
+    if doc.due_date and doc.due_date != doc.date and doc.kind in {"sale", "purchase_bill"} and not ticket:
         meta.append(p(f"Payment due {doc.due_date.isoformat()}", "RightMuted"))
-    if getattr(doc, "delivery_date", None):
+    if ticket:
+        # The two things the floor checks first: when it is due and where it stands.
+        styles.add(ParagraphStyle("Due", parent=styles["Right"], fontSize=13, leading=19, textColor=ink))
+        due = getattr(doc, "delivery_date", None)
+        due_info = calendar_info(str(due)) if due else None
+        meta.append(p(f"Deliver by {due_info['ad']}" if due_info else "Delivery date not set", "Due"))
+        if due_info:
+            meta.append(p(f"BS {due_info['bs']}", "RightMuted"))
+        if getattr(doc, "job_status", None):
+            meta.append(p(f"Stage: {JOB_STAGES.get(doc.job_status, doc.job_status)}", "RightMuted"))
+    elif getattr(doc, "delivery_date", None):
         meta.append(p(f"Delivery {doc.delivery_date.isoformat()}", "RightMuted"))
     head = Table([[seller, meta]], colWidths=[300, 211])
     head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
@@ -68,15 +83,33 @@ def invoice_pdf(tenant, doc, contact, balance=None):
     rule_table = Table([[""]], colWidths=[511], rowHeights=[1]); rule_table.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, -1), 1.2, ink)]))
     story += [rule_table, Spacer(1, 12)]
     if contact:
-        who = "Bill to" if doc.kind in {"sale", "quotation", "receipt", "sale_return"} else "Supplier"
+        who = "Customer" if ticket else "Bill to" if doc.kind in {"sale", "quotation", "receipt", "sale_return"} else "Supplier"
         block = [p(who, "Label"), p(contact.name, "Heading3")]
-        for extra in [contact.address, "   ".join(x for x in [contact.phone, contact.email] if x), f"PAN {contact.pan}" if contact.pan else ""]:
+        extras = [contact.address, contact.phone] if ticket else [contact.address, "   ".join(x for x in [contact.phone, contact.email] if x), f"PAN {contact.pan}" if contact.pan else ""]
+        for extra in extras:
             if extra:
                 block.append(p(extra, "SmallMuted"))
         story += block + [Spacer(1, 14)]
     lines = doc.payload.get("lines", [])
     priced = any("unit_price" in x for x in lines)
-    if lines:
+    if lines and ticket:
+        styles.add(ParagraphStyle("Big", parent=styles["Normal"], fontSize=12, leading=18))
+        rows = [[p("#", "Label"), p("Item and job details", "Label"), p("Quantity", "Label"), p("Done", "Label")]]
+        for n, line in enumerate(lines, 1):
+            item = [p(line.get("name", ""), "Big")]
+            if line.get("description"):
+                item.append(p(line["description"]))
+            quantity = str(line.get("quantity", ""))
+            quantity = quantity.rstrip("0").rstrip(".") if "." in quantity else quantity
+            tick = Table([[""]], colWidths=[14], rowHeights=[14])
+            tick.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, muted)]))
+            rows.append([p(str(n), "SmallMuted"), item, p(f"{quantity} {line.get('unit', '')}", "Big"), tick])
+        table = Table(rows, colWidths=[22, 329, 110, 50], repeatRows=1, hAlign="LEFT")
+        table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), band), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                   ("LINEBELOW", (0, 0), (-1, 0), 0.7, rule), ("LINEBELOW", (0, 1), (-1, -1), 0.3, rule),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 9)]))
+        story += [table, Spacer(1, 16)]
+    elif lines:
         has_discount = any(float(x.get("discount") or 0) for x in lines)
         header = ["#", "Item and details", "Qty", "Rate"] + (["Discount"] if has_discount else []) + ["Amount"]
         styles.add(ParagraphStyle("LabelRight", parent=styles["Label"], alignment=TA_RIGHT))
@@ -97,6 +130,25 @@ def invoice_pdf(tenant, doc, contact, balance=None):
                                    ("LINEBELOW", (0, 0), (-1, 0), 0.7, rule), ("LINEBELOW", (0, 1), (-1, -1), 0.3, rule),
                                    ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
         story += [table, Spacer(1, 10)]
+    if ticket:
+        if doc.payload.get("notes"):
+            story += [p("Notes", "Label"), p(doc.payload["notes"]), Spacer(1, 12)]
+        # Space for the floor to write instructions, then who did each step.
+        story += [p("Production notes", "Label")]
+        notes = Table([[""]] * 4, colWidths=[511], rowHeights=[24] * 4)
+        notes.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, rule)]))
+        story += [notes, Spacer(1, 22)]
+        steps = ["Design", "Print", "Finishing", "Checked", "Handed over"]
+        sign = Table([[""] * len(steps), [p(x + "\nname and date", "Label") for x in steps]], colWidths=[511 / len(steps)] * len(steps), rowHeights=[40, None])
+        sign.setStyle(TableStyle([("LINEABOVE", (0, 1), (-1, 1), 0.6, muted), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
+        story.append(sign)
+        def ticket_footer(canvas, document):
+            canvas.setFont(font, 8)
+            canvas.setFillColor(colors.HexColor("#5d6662"))
+            canvas.drawString(42, 28, f"{tenant.name} | Job ticket {doc.number or 'Draft'} | For production, not a bill")
+            canvas.drawRightString(A4[0] - 42, 28, f"Page {document.page}")
+        SimpleDocTemplate(buffer, pagesize=A4, leftMargin=42, rightMargin=42, topMargin=38, bottomMargin=48, title=f"Job ticket {doc.number or 'Draft'}", author=tenant.name).build(story, onFirstPage=ticket_footer, onLaterPages=ticket_footer)
+        return buffer.getvalue()
     totals = []
     if doc.payload.get("tax") and float(doc.payload.get("tax") or 0):
         totals += [["Subtotal", amt(doc.payload.get("net", 0))], ["Tax", amt(doc.payload.get("tax", 0))]]

@@ -17,7 +17,8 @@ const stageLabel: Record<Stage, [string, string]> = {
 type JobDoc = Doc & { job_status?: string | null; delivery_date?: string | null };
 
 /** Opens the A4 PDF in a hidden frame and sends it to the printer, so there is no download step. */
-export function PrintButton({ doc, primary = false }: { doc: Doc; primary?: boolean }) {
+/* Prints the A4 invoice, or with ticket, the price-free job ticket for the production floor. */
+export function PrintButton({ doc, primary = false, ticket = false }: { doc: Doc; primary?: boolean; ticket?: boolean }) {
   const { t } = useApp(); const frame = useRef<HTMLIFrameElement | null>(null);
   const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
   function print() {
@@ -25,7 +26,7 @@ export function PrintButton({ doc, primary = false }: { doc: Doc; primary?: bool
     frame.current?.remove();
     const f = document.createElement('iframe');
     f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-    f.src = `/api/v1/documents/${doc.id}/pdf?inline=true`;
+    f.src = `/api/v1/documents/${doc.id}/${ticket ? 'ticket' : 'pdf'}?inline=true`;
     f.onload = () => {
       setBusy(false);
       try { f.contentWindow?.focus(); f.contentWindow?.print(); }
@@ -35,7 +36,7 @@ export function PrintButton({ doc, primary = false }: { doc: Doc; primary?: bool
     window.setTimeout(() => setBusy(false), 8000);
   }
   return <>
-    <button type="button" className={primary ? 'button' : 'button quiet'} onClick={print} disabled={busy} aria-busy={busy}><Printer size={16}/>{busy ? t('Preparing…', 'तयार हुँदै…') : t('Print (A4)', 'छाप्नुहोस् (A4)')}</button>
+    <button type="button" className={primary ? 'button' : 'button quiet'} onClick={print} disabled={busy} aria-busy={busy}><Printer size={16}/>{busy ? t('Preparing…', 'तयार हुँदै…') : ticket ? t('Job ticket', 'काम टिकट') : t('Print (A4)', 'छाप्नुहोस् (A4)')}</button>
     {failed && <span className="muted">{t('Opened in a new tab; print from there.', 'नयाँ ट्याबमा खुल्यो; त्यहाँबाट छाप्नुहोस्।')}</span>}
   </>;
 }
