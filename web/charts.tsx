@@ -113,8 +113,9 @@ export function Donut({ parts, label, children }: { parts: { value: number; clas
 
 /* A small sparkline for summary tiles. */
 export function Sparkline({ values, label }: { values: number[]; label: string }) {
-  if (values.length < 2 || values.every(v => v === values[0])) return null;
-  const w = 120, h = 36, lo = Math.min(...values), hi = Math.max(...values);
+  if (values.length < 2) return null;
+  // A flat series (nothing changed, or nothing at all) draws as a line along the bottom.
+  const w = 120, h = 36, lo = Math.min(...values, 0), hi = Math.max(...values);
   const x = (i: number) => (i / (values.length - 1)) * (w - 4) + 2;
   const y = (v: number) => h - 4 - ((v - lo) / (hi - lo || 1)) * (h - 8);
   const d = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');

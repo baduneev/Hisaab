@@ -3,14 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import type { Me } from './api';
 import { api } from './api';
 
-type AppContext = { me: Me; language: 'en' | 'ne'; setLanguage: (value: 'en' | 'ne') => void; calendar: 'ad' | 'bs'; setCalendar: (value: 'ad' | 'bs') => void; t: (english: string, nepali?: string) => string };
+type AppContext = { me: Me; language: 'en' | 'ne'; setLanguage: (value: 'en' | 'ne') => void; calendar: 'ad' | 'bs'; setCalendar: (value: 'ad' | 'bs') => void; theme: 'light' | 'dark'; setTheme: (value: 'light' | 'dark') => void; t: (english: string, nepali?: string) => string };
 const Context = createContext<AppContext | null>(null);
 export function AppProvider({ me, children }: { me: Me; children: ReactNode }) {
   const [language, setLanguage] = useState<'en' | 'ne'>(() => localStorage.getItem('hisaab.language') === 'ne' ? 'ne' : 'en');
   const [calendar, setCalendar] = useState<'ad' | 'bs'>(() => localStorage.getItem('hisaab.calendar') === 'bs' ? 'bs' : 'ad');
   useEffect(() => { localStorage.setItem('hisaab.language', language); document.documentElement.lang = language; }, [language]);
   useEffect(() => { localStorage.setItem('hisaab.calendar', calendar); }, [calendar]);
-  return <Context.Provider value={{ me, language, setLanguage, calendar, setCalendar, t: (en, ne) => language === 'ne' && ne ? ne : en }}>{children}</Context.Provider>;
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hisaab.theme', theme); }, [theme]);
+  return <Context.Provider value={{ me, language, setLanguage, calendar, setCalendar, theme, setTheme, t: (en, ne) => language === 'ne' && ne ? ne : en }}>{children}</Context.Provider>;
 }
 export function useApp() { const value = useContext(Context); if (!value) throw new Error('Missing application session'); return value; }
 export function useData<T>(path: string, enabled = true) { const { me } = useApp(); return useQuery({ queryKey: [me.tenant_id, path], queryFn: () => api<T>(path), enabled }); }

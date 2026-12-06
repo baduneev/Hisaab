@@ -30,7 +30,7 @@ function CashFlowChart({ history, today, start, end }: { history: Summary['histo
   const bar = Math.max(Math.min(slot * 0.22, 14), 3);
   const y = (v: number) => base - (v / max) * height;
   const every = Math.max(1, Math.ceil(days.length / 10));
-  const pill = (x: number, v: number, cls: string, i: number) => { const h = Math.max(base - y(v), v ? bar : 0); return h ? <rect x={x} y={base - h} width={bar} height={h} rx={bar / 2} className={`grow ${cls}`} style={{ animationDelay: `${400 + i * 45}ms` }}/> : null; };
+  const pill = (x: number, v: number, cls: string, i: number) => { const h = Math.max(base - y(v), v ? bar : 0); if (!h) return null; const r = Math.min(bar / 2, h); return <path d={`M${x},${base} V${base - h + r} A${r},${r} 0 0 1 ${x + bar},${base - h + r} V${base} Z`} className={`grow ${cls}`} style={{ animationDelay: `${400 + i * 45}ms` }}/>; };
   return <svg className="sales-chart cash-chart" viewBox="0 0 720 250" role="img" aria-label={t('Sales, money collected and money paid out each day this period, in rupees.', 'यस अवधिमा दैनिक बिक्री, उठेको र तिरेको रकम, रुपैयाँमा।')}>
     {[0, 0.25, 0.5, 0.75, 1].map(f => <g key={f}><line x1={left} x2={right} y1={y(max * f)} y2={y(max * f)} className={f ? 'chart-grid' : 'chart-base'}/><text x={left - 10} y={y(max * f) + 4} textAnchor="end" className="chart-label">{max * f >= 1000 ? `${num(Math.round(max * f / 100) / 10)}k` : num(max * f)}</text></g>)}
     {days.map((d, i) => { const cx = left + slot * i + slot / 2; return <g key={d.date}>
@@ -38,7 +38,7 @@ function CashFlowChart({ history, today, start, end }: { history: Summary['histo
       {pill(cx - bar * 1.5 - 3, d.sold, d.date === today ? 'bar-sold today' : 'bar-sold', i)}
       {pill(cx - bar / 2, d.cashIn, 'bar-in', i)}
       {pill(cx + bar / 2 + 3, d.cashOut, 'bar-out', i)}
-      {i % every === 0 && <text x={cx} y="240" textAnchor="middle" className={d.date === today ? 'chart-label strong' : 'chart-label'}>{label(d.date)}</text>}
+      {i % every === 0 && <text x={cx} y="242" textAnchor="middle" className={d.date === today ? 'chart-label strong' : 'chart-label'}>{label(d.date)}</text>}
     </g>; })}
   </svg>;
 }
@@ -85,7 +85,7 @@ export function Overview() {
             {canRecord && <div className="balance-actions"><Link className="button quiet" to="/new/receipt"><ArrowDownLeft size={16}/>{t('Record receipt', 'प्राप्ति लेख्नुहोस्')}</Link><Link className="button quiet" to="/new/payment"><ArrowUpRight size={16}/>{t('Record payment', 'भुक्तानी लेख्नुहोस्')}</Link></div>}
           </div>
           <div className="balance-accounts"><h3>{t('Where it sits', 'रकम कहाँ छ')}</h3><ul>
-            {[{ icon: <Wallet size={18}/>, label: t('Cash in hand', 'हातमा नगद'), value: Number(data.cash_in_hand) }, { icon: <Landmark size={18}/>, label: t('Bank accounts', 'बैंक खाता'), value: Number(data.bank) }, { icon: <Boxes size={18}/>, label: t('Stock at cost', 'लागतमा मौज्दात'), value: Number(data.inventory_value) }].map((row, i, all) => { const max = Math.max(...all.map(r => r.value), 1); return <li key={row.label}><span className="acct-icon">{row.icon}</span><span className="acct-label">{row.label}<span className="track thin"><span className="fill grow-x" style={{ width: `${Math.max(row.value / max, 0) * 100}%`, animationDelay: `${500 + i * 150}ms` }}/></span></span><strong>{npr(row.value)}</strong></li>; })}
+            {[{ icon: <Wallet size={18}/>, label: t('Cash in hand', 'हातमा नगद'), value: Number(data.cash_in_hand) }, { icon: <Landmark size={18}/>, label: t('Bank accounts', 'बैंक खाता'), value: Number(data.bank) }, { icon: <Boxes size={18}/>, label: t('Stock at cost', 'लागतमा मौज्दात'), value: Number(data.inventory_value) }].map((row, i, all) => { const max = Math.max(...all.map(r => r.value), 1); return <li key={row.label}><span className="acct-icon">{row.icon}</span><div className="acct-body"><div className="acct-row"><span className="acct-name">{row.label}</span><strong>{npr(row.value)}</strong></div><span className="track thin"><span className="fill grow-x" style={{ width: `${Math.max(row.value / max, 0) * 100}%`, animationDelay: `${500 + i * 150}ms` }}/></span></div></li>; })}
           </ul></div>
           <div className="balance-trend">{trend.data && (() => {
             const hist = new Map(trend.data.history.map(h => [h.date, Number(h.cash_in) - Number(h.cash_out)]));
@@ -102,7 +102,8 @@ export function Overview() {
           <Gauge value={overdueShare} tone={overdueShare > 0.25 ? 'risk' : 'good'} label={t(`${Math.round(overdueShare * 100)}% of the balance to collect is overdue`, `उठाउन बाँकीको ${Math.round(overdueShare * 100)}% भाका नाघेको`)}><strong><CountNumber value={Math.round(overdueShare * 100)} suffix="%" delay={300}/></strong><span>{t('overdue', 'भाका नाघेको')}</span></Gauge>
           <CountMoney value={data.receivables} className="mid-figure center" delay={200}/>
           <dl className="split-figures"><div><dt><i className="dot late"/>{t('Overdue', 'भाका नाघेको')}</dt><dd className={overdue > 0 ? 'at-risk' : ''}>{npr(overdue)}</dd></div><div><dt><i className="dot fine"/>{t('Not yet due', 'भाका बाँकी')}</dt><dd>{npr(Math.max(receivable - overdue, 0))}</dd></div></dl>
-          <Link className="text-link" to="/reports?tab=receivables">{t('Receivables aging', 'उठाउन बाँकीको उमेर')}<ChevronRight size={15}/></Link>
+          {(() => { const late = data.collections.filter(c => c.days_overdue > 0); if (!late.length) return null; const n = late.length, people = new Set(late.map(c => c.contact_id)).size, oldest = Math.max(...late.map(c => c.days_overdue)); return <p className="collect-count">{t(`${n} ${n === 1 ? 'invoice' : 'invoices'} overdue from ${people} ${people === 1 ? 'customer' : 'customers'}. The oldest is ${oldest} days late.`, `${people} ग्राहकका ${n} बीजकको भाका नाघेको छ। सबैभन्दा पुरानो ${oldest} दिन ढिला छ।`)}</p>; })()}
+          <Link className="text-link collect-link" to="/reports?tab=receivables">{t('Receivables aging', 'उठाउन बाँकीको उमेर')}<ChevronRight size={15}/></Link>
         </section>
 
         <section className="card chart-card" aria-labelledby="flow-title">
