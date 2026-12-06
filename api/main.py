@@ -391,6 +391,21 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         a.audit(db, user, "contact.created", row.id)
         return {"id": row.id, **data.model_dump(mode="json")}
 
+    WALK_IN = "Walk-in customer"
+
+    @app.post("/api/v1/contacts/walk-in")
+    def walk_in_contact(db: DB, user: USER):
+        """The shared customer for counter sales where the buyer gives no name. Created on first use."""
+        require(user, {"Owner", "Accountant", "Sales"})
+        row = db.scalar(select(m.Contact).where(m.Contact.tenant_id == user.tenant_id, m.Contact.name == WALK_IN, m.Contact.kind == "customer"))
+        if row is None:
+            row = m.Contact(tenant_id=user.tenant_id, name=WALK_IN, kind="customer", credit_days=0)
+            db.add(row)
+            db.flush()
+            a.audit(db, user, "contact.created", row.id)
+            db.commit()
+        return {"id": row.id, "name": row.name, "kind": row.kind, "pan": row.pan, "phone": row.phone, "email": row.email, "address": row.address, "credit_days": row.credit_days}
+
     @app.get("/api/v1/contacts/{contact_id}/statement")
     def statement(contact_id: str, db: DB, user: USER):
         require(user, READ_COSTS | {"Sales"})

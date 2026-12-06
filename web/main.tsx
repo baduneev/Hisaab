@@ -34,7 +34,7 @@ const SearchPage = lazy(() => track(pages.search()));
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, gcTime: 15 * 60_000, placeholderData: (previous: unknown) => previous, retry: (count, error) => !(error instanceof ApiError && [401, 403, 404].includes(error.status)) && count < 2, refetchOnWindowFocus: false }, mutations: { retry: false } } });
 
 function Credit() {
-  return <span className="credit">Built with <svg className="credit-heart" viewBox="0 0 16 16" width="12" height="12" role="img" aria-label="love"><path d="M8 14.2 2.3 8.6A3.4 3.4 0 0 1 7.1 3.8L8 4.7l.9-.9a3.4 3.4 0 0 1 4.8 4.8Z" fill="currentColor"/></svg> by <a href="https://techsangi.com.np" target="_blank" rel="noopener">TechSangi</a></span>;
+  return <span className="credit">Built with <svg className="credit-heart" viewBox="0 0 16 16" width="12" height="12" role="img" aria-label="love"><path d="M8 14.2 2.3 8.6A3.4 3.4 0 0 1 7.1 3.8L8 4.7l.9-.9a3.4 3.4 0 0 1 4.8 4.8Z" fill="currentColor"/></svg> by <a href="https://techsangi.com.np" target="_blank" rel="noopener">Tech Sangi</a></span>;
 }
 
 function Brand() { return <Link to="/" className="brand" aria-label="Hisaab home"><img src="/hisaab.svg" alt="" width="35" height="35"/><span>hisaab<span className="brand-period">.</span></span></Link>; }
