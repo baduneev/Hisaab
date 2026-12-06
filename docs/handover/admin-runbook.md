@@ -1,5 +1,5 @@
 # Hisaab pilot operations
-Release baseline reviewed: a0819c4. Status: prepared for supervised deployment. Record actual results and timestamps below. The client-facing documents accompany this runbook.
+Release baseline reviewed: e2a85ec (upstream PR #1). Status: prepared for supervised deployment. Record actual results and timestamps below. The client-facing documents accompany this runbook.
 
 ## Host and HTTPS (T5)
 Record the approved host, payer, domain, DNS owner, SSH operator and rollback contact. Use Linux, Docker Engine with Compose, Caddy on the host, Python at the version in pyproject.toml, cron, flock, systemd journal and rclone. Restrict inbound traffic to HTTP/HTTPS and administrator SSH. Verify SSH access in a second session before tightening firewall rules. Bind the API and Postgres to loopback as in compose.yaml. Point DNS A (and AAAA only if routed) at this host. Replace accounting.example.com in Caddyfile.example with the real name. On a shared host, merge the site block into the existing Caddyfile. Validate with caddy validate --config /etc/caddy/Caddyfile before systemctl reload caddy.
@@ -8,8 +8,15 @@ Verify externally that HTTP redirects to the correct HTTPS origin, the certifica
 
 ## Clean installation, startup and recovery (T6)
 Check out the agreed merged release in /opt/hisaab. In the checkout create .venv and install requirements.lock.txt and the project. Run .venv/bin/python ops/init_pilot_env.py once on the host. It exclusively creates a 0600 .env with generated database and Fernet secrets. Transfer both to the approved shared password manager, separately from off-site storage. Keep the encryption key for every retained backup made with it. Do not print or attach the .env.
-Use a fresh Compose project and unused database volume. Inspect docker compose ls, docker volume ls and docker compose ps first. If a volume already holds records, stop and identify it. Never use down -v to clean production. From the repository root run docker compose --profile operations up -d --build and docker compose ps. Check logs with docker compose logs --tail=100 api worker database; keep customer data out of support messages. Restart a single service with docker compose restart api (or worker). For schema changes take a verified backup first. Restore to a separate database before any cutover; preserve the original.
-This baseline has open registration, a profiled worker, no restart policies and lacks the planned staff reset/deactivation endpoints. REGISTRATION_ENABLED in .env alone does not close registration at this revision. Confirm T1–T4 are deployed, startup after reboot works, and registration is closed before exposing the pilot. After migrations, run .venv/bin/python ops/bootstrap_owner.py interactively on the trusted host. It refuses an existing tenant, creates the first Owner and warehouse atomically, and prompts for the password without echo. Keep public registration disabled.
+Use a fresh Compose project and unused database volume. Inspect docker compose ls, docker volume ls and docker compose ps first. If a volume already holds records, stop and identify it. Never use down -v to clean production. From the repository root run `docker compose up -d --build --wait` and docker compose ps. Check logs with docker compose logs --tail=100 api worker database; keep customer data out of support messages. Restart a single service with docker compose restart api (or worker). For schema changes take a verified backup first. Restore to a separate database before any cutover; preserve the original.
+The database, API and worker start by default with `restart: unless-stopped`. Verify all three after a host reboot. Before first login, check `GET /api/v1/auth/options` returns both `registration_enabled: false` and `demo_mode: false`.
+After migrations, create the first Owner from the project directory on the trusted host:
+```sh
+docker compose exec api python -m api.admin create-company --first-only \
+  --company "Client company" --name "Owner name" --email owner@example.com
+```
+Substitute the approved client details. Enter the password at the hidden prompt. The first-only option refuses an existing tenant. This command runs in the API container. The host Python environment is used for operations scripts such as backups.
+
 
 ## Backups and restore drill (T7)
 Provision a dedicated off-site object prefix in a separate account or failure domain. Set 30-day expiry; for versioned S3 buckets include noncurrent versions. Merge the rule in ops/s3-retention-rule.json with existing rules only after checking its exact prefix. Configure a root-only rclone remote with read/write and verification access to that prefix. Keep the Fernet key out of the backup store.

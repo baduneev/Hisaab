@@ -11,7 +11,7 @@ import argparse
 import getpass
 import os
 import sys
-from sqlalchemy import select
+from sqlalchemy import select, text
 from . import models as m
 from .accounting import audit
 from .config import settings
@@ -46,6 +46,7 @@ def main(argv=None):
     create.add_argument("--company", required=True)
     create.add_argument("--name", required=True, help="Owner's full name")
     create.add_argument("--email", required=True, help="Owner's sign-in email")
+    create.add_argument("--first-only", action="store_true", help="Require an empty company list for initial pilot setup")
     args = parser.parse_args(argv)
 
     password = os.environ.get("HISAAB_OWNER_PASSWORD")
@@ -56,13 +57,18 @@ def main(argv=None):
             return 1
     try:
         data = Register(company=args.company, name=args.name, email=args.email, password=password)
-    except ValueError as error:
-        print(f"Invalid input: {error}", file=sys.stderr)
+    except ValueError:
+        print("Invalid company, name, email or password.", file=sys.stderr)
         return 1
 
     _, factory = m.database(settings.database_url)
     try:
         with factory.begin() as db:
+            if args.first_only:
+                if db.get_bind().dialect.name == "postgresql":
+                    db.execute(text("LOCK TABLE tenants IN EXCLUSIVE MODE"))
+                if db.scalar(select(m.Tenant.id).limit(1)) is not None:
+                    raise CompanyExists("First-owner setup requires an empty company list")
             user = create_company(db, data)
             print(f"Created company '{data.company}' with Owner {user.email}")
     except CompanyExists as error:

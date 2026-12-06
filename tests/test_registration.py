@@ -50,7 +50,10 @@ def test_admin_command_reads_password_from_environment(tmp_path, monkeypatch):
     monkeypatch.setattr(admin.settings, "database_url", url)
     monkeypatch.setenv("HISAAB_OWNER_PASSWORD", OWNER["password"])
     args = ["create-company", "--company", OWNER["company"], "--name", OWNER["name"], "--email", OWNER["email"]]
-    assert admin.main(args) == 0
+    assert admin.main([*args, "--first-only"]) == 0
+    second = [*args[:-1], "second@test.np"]
+    assert admin.main([*second, "--first-only"]) == 1
+    assert admin.main(second) == 0
     assert admin.main(args) == 1  # same email again is refused
     engine, factory = m.database(url)
     with factory() as db:
