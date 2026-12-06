@@ -10,6 +10,8 @@ def normalize_database_url(url: str) -> str:
 
     Drops provider-only query parameters such as ``supa=`` that libpq rejects, and keeps sslmode.
     """
+    if not url.startswith(("postgres://", "postgresql://", "postgresql+")):
+        return url
     parts = urlsplit(url)
     if parts.scheme in ("postgres", "postgresql"):
         parts = parts._replace(scheme="postgresql+psycopg")

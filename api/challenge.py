@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 TTL = 300
 BASE_BITS = 16
-HARD_BITS = 20
+HARD_BITS = 18
 
 
 def _sign(secret: str, body: str) -> str:
