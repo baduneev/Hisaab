@@ -1,9 +1,33 @@
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_DATABASE_URL = "postgresql+psycopg://hisaab:hisaab-local-only@127.0.0.1:55438/hisaab"
+
+
+def normalize_database_url(url: str) -> str:
+    """Turn a provider URL (postgres://..., Supabase/Vercel) into a SQLAlchemy psycopg URL.
+
+    Drops provider-only query parameters such as ``supa=`` that libpq rejects, and keeps sslmode.
+    """
+    parts = urlsplit(url)
+    if parts.scheme in ("postgres", "postgresql"):
+        parts = parts._replace(scheme="postgresql+psycopg")
+    if parts.scheme.startswith("postgresql"):
+        query = [(k, v) for k, v in parse_qsl(parts.query) if k in {"sslmode", "connect_timeout", "options", "application_name"}]
+        if parts.hostname not in ("127.0.0.1", "localhost") and not any(k == "sslmode" for k, _ in query):
+            query.append(("sslmode", "require"))
+        parts = parts._replace(query=urlencode(query))
+    return urlunsplit(parts)
+
+
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-    database_url: str = "postgresql+psycopg://hisaab:hisaab-local-only@127.0.0.1:55438/hisaab"
+    database_url: str = ""
+    # Set by the Vercel Supabase integration; used when DATABASE_URL is not set.
+    postgres_url: str = ""
     demo_mode: bool = False
     registration_enabled: bool = False
     cookie_secure: bool = True
@@ -26,6 +50,13 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_starttls: bool = True
     password_reset_minutes: int = 30
+
+
+
+    @model_validator(mode="after")
+    def _resolve_database_url(self):
+        self.database_url = normalize_database_url(self.database_url or self.postgres_url or LOCAL_DATABASE_URL)
+        return self
 
 
 settings = Settings()

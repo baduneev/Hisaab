@@ -17,3 +17,5 @@ artifacts/
 *.egg-info/
 *.tsbuildinfo
 .playwright-cli/
+.vercel
+.env*
