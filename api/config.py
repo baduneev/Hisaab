@@ -1,5 +1,5 @@
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_DATABASE_URL = "postgresql+psycopg://hisaab:hisaab-local-only@127.0.0.1:55438/hisaab"
@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     password_reset_minutes: int = 30
 
 
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _strip_text(cls, value):
+        # Values pasted via some shells arrive with a BOM or trailing newline.
+        return value.strip().lstrip("﻿").strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _resolve_database_url(self):
