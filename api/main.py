@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import settings
 from . import models as m, schemas as s, accounting as a, reports, insights, imports
+from .ratelimit import FailureLimiter
 from .calendar import calendar_info, calendar_range, today
 from .security import password_hash, verify_password, authenticated, new_session, require, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
@@ -48,7 +49,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     app = FastAPI(title="Hisaab Accounting API", version="0.1.0", lifespan=lifespan, description="Tenant-scoped accounting API. Posting requires an Idempotency-Key. Monetary values are decimal strings.")
     app.state.engine, app.state.session_factory = engine, factory
-    app.state.testing, app.state.auth_attempts = testing, {}
+    app.state.testing = testing
 
     @app.middleware("http")
     async def guard_requests(request: Request, call_next):
@@ -98,19 +99,23 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     FIN = Annotated[m.User, Depends(finance)]
 
-    def auth_limit(request, kind):
-        if testing:
-            return
-        key = (request.client.host if request.client else "unknown", kind)
-        window = int(time.time() // 900)
-        attempts = app.state.auth_attempts
-        if len(attempts) > 10000:
-            app.state.auth_attempts = attempts = {k: v for k, v in attempts.items() if v[0] == window}
-        previous_window, count = attempts.get(key, (window, 0))
-        count = count if window == previous_window else 0
-        if count >= (10 if kind == "register" else 30):
-            raise HTTPException(429, "Too many attempts. Try again in 15 minutes.", headers={"Retry-After": "900"})
-        attempts[key] = (window, count + 1)
+    # Only failures count, so a busy office sharing one address is never locked out by
+    # its own successful sign-ins. Behind the proxy, request.client is the real client
+    # address (uvicorn applies X-Forwarded-For from FORWARDED_ALLOW_IPS peers).
+    limits = app.state.limits = {
+        "ip": FailureLimiter(30),          # failed sign-ins from one address
+        "account": FailureLimiter(10),     # failed sign-ins for one email, from anywhere
+        "register": FailureLimiter(10),    # every registration attempt from one address
+        "password": FailureLimiter(10),    # wrong current passwords for one signed-in user
+    }
+
+    def client_ip(request):
+        return request.client.host if request.client else "unknown"
+
+    def refuse_if_blocked(*checks):
+        for kind, key in checks:
+            if limits[kind].blocked(key):
+                raise HTTPException(429, "Too many attempts. Try again in 15 minutes.", headers={"Retry-After": str(limits[kind].retry_after())})
 
     def session_cookie(response, token):
         response.set_cookie("hisaab_session", token, max_age=settings.session_hours * 3600, httponly=True, secure=settings.cookie_secure and not testing, samesite="strict", path="/")
@@ -132,7 +137,8 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def register(data: s.Register, request: Request, response: Response, db: DB):
         if not registration_open:
             raise HTTPException(403, "New workspaces are created by your administrator. Ask them for an account.")
-        auth_limit(request, "register")
+        refuse_if_blocked(("register", client_ip(request)))
+        limits["register"].fail(client_ip(request))
         try:
             user = create_company(db, data)
         except CompanyExists:
@@ -142,11 +148,15 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     @app.post("/api/v1/auth/login")
     def login(data: s.Login, request: Request, response: Response, db: DB):
-        auth_limit(request, "login")
-        user = db.scalar(select(m.User).where(m.User.email == data.email.lower(), m.User.active == True))
+        ip, account = client_ip(request), data.email.lower()
+        refuse_if_blocked(("ip", ip), ("account", account))
+        user = db.scalar(select(m.User).where(m.User.email == account, m.User.active == True))
         valid = verify_password(data.password, user.password_hash) if user else verify_password(data.password, "scrypt$missing$" + "0" * 128)
         if not user or not valid:
+            limits["ip"].fail(ip)
+            limits["account"].fail(account)
             raise HTTPException(401, "Email or password is incorrect")
+        limits["account"].clear(account)
         session_cookie(response, new_session(db, user, settings.session_hours))
         return user_info(db, user)
 
@@ -236,9 +246,11 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     @app.post("/api/v1/me/password")
     def change_password(data: s.PasswordChange, request: Request, db: DB, user: USER):
-        auth_limit(request, "password")
+        refuse_if_blocked(("password", user.id))
         if not verify_password(data.current_password, user.password_hash):
+            limits["password"].fail(user.id)
             raise HTTPException(400, "Your current password is incorrect")
+        limits["password"].clear(user.id)
         if data.new_password == data.current_password:
             raise HTTPException(400, "Choose a new password that differs from the current one")
         user.password_hash = password_hash(data.new_password)
