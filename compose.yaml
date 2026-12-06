@@ -39,6 +39,12 @@ services:
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
       AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-25}
+      # Who may set X-Forwarded-For/-Proto. The API port is published on 127.0.0.1 only,
+      # so connections reach it from the host's reverse proxy through Docker's private
+      # gateway. Trusting private ranges lets the API see the real client address (for
+      # sign-in limits) and https (for the same-origin check and HSTS). If the port is
+      # ever published beyond loopback, set this to the proxy's exact address.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     ports:
       - "127.0.0.1:8008:8008"
     depends_on:
