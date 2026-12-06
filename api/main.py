@@ -9,7 +9,7 @@ import logging
 import secrets
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, get_args
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +20,7 @@ from .config import settings
 from . import models as m, schemas as s, accounting as a, reports, insights, imports
 from .ratelimit import FailureLimiter
 from .calendar import calendar_info, calendar_range, today
-from .security import password_hash, verify_password, authenticated, new_session, require, FINANCE, READ_COSTS, can_read_document
+from .security import password_hash, verify_password, authenticated, new_session, require, OPERATIONS, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
 from .admin import create_company, CompanyExists
 from .mailer import send_email, check_mail_settings
@@ -129,7 +129,9 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     def user_info(db, user):
         company = db.get(m.Tenant, user.tenant_id)
-        return {"id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
+        permitted = OPERATIONS[user.role]
+        kinds = [kind for kind in get_args(s.Kind) if permitted is None or kind in permitted]
+        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
 
     @app.get("/api/v1/health")
     def health(db: DB):

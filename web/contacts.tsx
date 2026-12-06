@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, Plus } from 'lucide-react';
 import { send, npr, type Contact, type Doc, type Aging } from './api';
 import { useApp, useData, useDayLabels, DateText, refreshCompany } from './context';
-import { AreaTrend, CountMoney, RankBars, StackBar } from './charts';
+import { AreaTrend, Money, RankBars, StackBar } from './charts';
 import { Button, DocumentsTable, Empty, ErrorNotice, Field, Modal, PageHeading, QueryState, SearchInput, Select } from './components';
 
 type Statement = { contact: Contact; balance:string; unallocated:string; documents:Doc[]; aging:Aging[]; ledger:{date:string;description:string;debit:string;credit:string;balance:string;document_id:string}[] };
@@ -22,7 +22,7 @@ function ContactCharts({contacts}:{contacts:Contact[]}) {
   const owe=top(['customer','both']), owed=top(['supplier','both']);
   if(!owe.length&&!owed.length)return null;
   const card=(id:string,title:string,note:string,list:Contact[],empty:string)=><section className="card" aria-labelledby={id}><div className="card-head"><div><h2 id={id}>{title}</h2><p>{note}</p></div></div>
-    {list.length?<><CountMoney className="card-figure" value={list.reduce((s2,c)=>s2+Number(c.balance),0)}/><RankBars label={title} rows={list.slice(0,6).map(c=>({key:c.id,label:c.name,value:Number(c.balance),sub:`${c.credit_days} ${t('days credit','दिन उधारो')}`,href:`/contacts/${c.id}`}))} render={r=><Link to={r.href!}>{r.label}</Link>}/>{list.length>6&&<p className="card-note" style={{marginTop:14}}>{t(`and ${list.length-6} more`,`र अरू ${list.length-6}`)}</p>}</>:<p className="card-note">{empty}</p>}
+    {list.length?<><Money className="card-figure" value={list.reduce((s2,c)=>s2+Number(c.balance),0)}/><RankBars label={title} rows={list.slice(0,6).map(c=>({key:c.id,label:c.name,value:Number(c.balance),sub:`${c.credit_days} ${t('days credit','दिन उधारो')}`,href:`/contacts/${c.id}`}))} render={r=><Link to={r.href!}>{r.label}</Link>}/>{list.length>6&&<p className="card-note" style={{marginTop:14}}>{t(`and ${list.length-6} more`,`र अरू ${list.length-6}`)}</p>}</>:<p className="card-note">{empty}</p>}
   </section>;
   return <div className="chart-band even">
     {card('owe-title',t('Who owes you most','कसबाट धेरै उठाउनु छ'),t('Customer balances, largest first','ग्राहकको बाँकी, ठूलो पहिले'),owe,t('No customer owes you anything right now.','अहिले कुनै ग्राहकबाट उठाउनु छैन।'))}
@@ -42,7 +42,7 @@ function StatementCharts({data}:{data:Statement}) {
   if(points.length<2&&!owing)return null;
   return <div className={`chart-band ${points.length>=2&&owing?'':'single'}`}>
     {points.length>=2&&<section className="card" aria-labelledby="bal-title"><div className="card-head"><div><h2 id="bal-title">{t('Balance over time','समयसँगै बाँकी')}</h2><p>{data.contact.kind==='supplier'?t('What you owe them after each transaction','हरेक कारोबारपछि तिर्नुपर्ने'):t('What they owe you after each transaction','हरेक कारोबारपछि उठाउनुपर्ने')}</p></div></div><AreaTrend format={dayLabel} points={points} label={t('Balance over time','समयसँगै बाँकी')} endLabel={`${t('Now','अहिले')} ${npr(data.balance)}`} height={200}/></section>}
-    {owing&&<section className="card" aria-labelledby="age-title"><div className="card-head"><div><h2 id="age-title">{t('How old the balance is','बाँकी कति पुरानो')}</h2><p>{t('Unpaid invoices by days past due','भाका नाघेका दिन अनुसार')}</p></div></div><CountMoney className="card-figure" value={buckets.reduce((s2,b)=>s2+b.value,0)}/><StackBar label={t('Outstanding by age','उमेर अनुसार बाँकी')} parts={buckets}/></section>}
+    {owing&&<section className="card" aria-labelledby="age-title"><div className="card-head"><div><h2 id="age-title">{t('How old the balance is','बाँकी कति पुरानो')}</h2><p>{t('Unpaid invoices by days past due','भाका नाघेका दिन अनुसार')}</p></div></div><Money className="card-figure" value={buckets.reduce((s2,b)=>s2+b.value,0)}/><StackBar label={t('Outstanding by age','उमेर अनुसार बाँकी')} parts={buckets}/></section>}
   </div>;
 }
 

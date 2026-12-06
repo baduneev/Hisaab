@@ -818,3 +818,28 @@ a.workspace strong { color: var(--color-on-deep); } a.workspace span { color: va
   .signin-lede { margin-bottom: 22px; }
   }
 @media(prefers-reduced-motion: reduce) { .balance-rule.draw { animation: none; } }
+
+/* Compact desktop density. Viewport units need to cover the physical window
+   even when the root's CSS pixels are scaled. */
+@media screen and (min-width: 961px) {
+  :root {
+    --desktop-scale: 0.9;
+    --desktop-height: calc(100dvh / var(--desktop-scale));
+    zoom: var(--desktop-scale);
+  }
+
+  .app-shell, .signin, .startup { min-height: var(--desktop-height); }
+  .sidebar { height: calc(var(--desktop-height) - 28px); }
+}
+
+/* Comfortable touch targets and legible entry fields on phones. */
+@media (max-width: 960px) {
+  body input, body select, body textarea, .field input, .field select, .field textarea { font-size: 16px; }
+  .button, .icon-button, .text-button, .tab-bar a, .tab-bar button {
+    min-height: 44px;
+  }
+  .icon-button { min-width: 44px; }
+  .signin-forgot .text-button, .signin-switch .text-button, .password-input .text-button { min-height: 44px; }
+  .tab-bar { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .table-scroll { overscroll-behavior-x: contain; }
+}
