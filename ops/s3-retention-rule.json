@@ -1,0 +1,9 @@
+{
+  "Rules": [{
+    "ID": "HisaabPilotDailyRetention",
+    "Filter": {"Prefix": "hisaab/pilot/"},
+    "Status": "Enabled",
+    "Expiration": {"Days": 30},
+    "NoncurrentVersionExpiration": {"NoncurrentDays": 30}
+  }]
+}
