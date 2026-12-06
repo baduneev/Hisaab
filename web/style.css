@@ -786,7 +786,7 @@ a.workspace strong { color: var(--color-on-deep); } a.workspace span { color: va
 
 /* Comfortable touch targets and legible entry fields on phones. */
 @media (max-width: 960px) {
-  input, select, textarea { font-size: 16px; }
+  body input, body select, body textarea, .field input, .field select, .field textarea { font-size: 16px; }
   .button, .icon-button, .text-button, .tab-bar a, .tab-bar button {
     min-height: 44px;
   }
