@@ -102,3 +102,20 @@ def test_pack_conversion_rounding_and_original_return_cost(client, trading):
     assert D(report["inventory_value"]) == 1
     assert D(report["gross_profit"]) == 0
     assert report["checks"]["inventory_reconciled"]
+
+
+def test_contact_list_balances_match_statements(client, trading):
+    item = lambda qty, price: [{"product_id": trading["product"], "quantity": qty, "unit_price": price}]
+    receipt = post_doc(client, "goods_receipt", trading, item("10", "1000"), contact_id=trading["supplier"])
+    post_doc(client, "purchase_bill", trading, contact_id=trading["supplier"], reference_id=receipt["id"])
+    sale = post_doc(client, "sale", trading, item("4", "1500"), contact_id=trading["customer"])
+    post_doc(client, "receipt", trading, contact_id=trading["customer"], amount="2500", allocations=[{"document_id": sale["id"], "amount": "2500"}])
+    post_doc(client, "payment", trading, contact_id=trading["supplier"], amount="3000", account="1010")
+    quiet = client.post("/api/v1/contacts", json={"name": "No Business Yet", "kind": "customer"}).json()
+
+    listed = {x["id"]: x["balance"] for x in client.get("/api/v1/contacts").json()}
+    assert listed[trading["customer"]] == "3500.00"  # 6,000 sold less 2,500 received
+    assert listed[trading["supplier"]] == "7000.00"  # 10,000 billed less 3,000 paid
+    assert listed[quiet["id"]] == "0.00"
+    for contact, balance in listed.items():
+        assert client.get(f"/api/v1/contacts/{contact}/statement").json()["balance"] == balance

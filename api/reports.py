@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
-from sqlalchemy import select
+from sqlalchemy import func, select
 from . import models as m
 from .accounting import ACCOUNTS, ZERO, money, outstanding
 from .calendar import today
@@ -28,12 +28,28 @@ def trial_balance(db, tenant_id, end=None, start=None):
     return [{"account": code, "name": name, "type": kind, "debit": str(money(max(values[code], ZERO))), "credit": str(money(max(-values[code], ZERO)))} for code, (name, kind) in ACCOUNTS.items()]
 
 
+def contact_balances(db, tenant_id, end=None, contact_id=None):
+    """Net receivable (positive for customers) or payable (positive for suppliers) per contact.
+
+    One grouped query for every contact, instead of a ledger scan per contact.
+    """
+    query = (select(m.LedgerLine.contact_id, m.LedgerLine.account, func.coalesce(func.sum(m.LedgerLine.debit), 0), func.coalesce(func.sum(m.LedgerLine.credit), 0))
+             .join(m.Journal, m.LedgerLine.journal_id == m.Journal.id)
+             .where(m.LedgerLine.tenant_id == tenant_id, m.Journal.tenant_id == tenant_id, m.LedgerLine.account.in_(["1100", "2000"]), m.LedgerLine.contact_id.is_not(None))
+             .group_by(m.LedgerLine.contact_id, m.LedgerLine.account))
+    if end:
+        query = query.where(m.Journal.date <= end)
+    if contact_id:
+        query = query.where(m.LedgerLine.contact_id == contact_id)
+    values = defaultdict(lambda: ZERO)
+    for contact, account, debit, credit in db.execute(query):
+        debit, credit = Decimal(str(debit)), Decimal(str(credit))
+        values[contact] += (credit - debit) if account == "2000" else (debit - credit)
+    return {contact: money(value) for contact, value in values.items()}
+
+
 def contact_balance(db, tenant_id, contact_id, end=None):
-    value = ZERO
-    for line, journal in ledger_rows(db, tenant_id, end):
-        if line.contact_id == contact_id and line.account in {"1100", "2000"}:
-            value += (line.credit - line.debit) if line.account == "2000" else (line.debit - line.credit)
-    return money(value)
+    return contact_balances(db, tenant_id, end, contact_id).get(contact_id, money(ZERO))
 
 
 def aging(db, tenant_id, kind="sale", end=None):
