@@ -154,7 +154,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         permitted = OPERATIONS[user.role]
         kinds = [kind for kind in get_args(s.Kind) if permitted is None or kind in permitted]
-        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
+        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
 
     @app.get("/api/v1/health")
     def health(db: DB):
@@ -437,6 +437,22 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         a.audit(db, user, "product.created", row.id)
         return {"id": row.id, **data.model_dump(mode="json")}
 
+    @app.put("/api/v1/products/{product_id}")
+    def update_product(product_id: str, data: s.ProductIn, db: DB, user: USER):
+        require(user, FINANCE | {"Warehouse"})
+        row = a.owned(db, m.Product, product_id, user.tenant_id)
+        if row.track_stock and not data.track_stock:
+            held = db.scalar(select(func.coalesce(func.sum(m.Stock.quantity), 0)).where(m.Stock.tenant_id == user.tenant_id, m.Stock.product_id == row.id))
+            if held and Decimal(held) != 0:
+                raise HTTPException(422, "This product still has stock. Sell, return or adjust it to zero before making it a service.")
+        if data.sku != row.sku and db.scalar(select(m.Product.id).where(m.Product.tenant_id == user.tenant_id, m.Product.sku == data.sku)):
+            raise HTTPException(409, "Another product already uses this SKU")
+        for key, value in data.model_dump().items():
+            setattr(row, key, value)
+        db.flush()
+        a.audit(db, user, "product.updated", row.id)
+        return {"id": row.id, **data.model_dump(mode="json")}
+
     @app.get("/api/v1/warehouses")
     def warehouses(db: DB, user: USER):
         return [{"id": x.id, "name": x.name, "branch": x.branch} for x in db.scalars(select(m.Warehouse).where(m.Warehouse.tenant_id == user.tenant_id).order_by(m.Warehouse.name))]
@@ -528,8 +544,22 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         a.audit(db, user, "payment.allocated", payment.id)
         return {"allocated": True}
 
+    @app.put("/api/v1/documents/{doc_id}/job", response_model=s.DocumentOut)
+    def set_job(doc_id: str, data: s.JobIn, db: DB, user: USER):
+        if user.role == "Viewer":
+            raise HTTPException(403, "Viewers cannot change job status")
+        doc = a.owned(db, m.Document, doc_id, user.tenant_id)
+        a.allow_document(user, doc.kind)
+        if doc.kind not in {"sale", "quotation"}:
+            raise HTTPException(422, "Only sales invoices and quotations can be tracked as jobs")
+        if doc.status == "void":
+            raise HTTPException(409, "This record was voided")
+        doc.job_status, doc.delivery_date = data.status, data.delivery_date if data.status else None
+        a.audit(db, user, "job.updated", doc.id)
+        return a.serialize_doc(db, doc, user)
+
     @app.get("/api/v1/documents/{doc_id}/pdf")
-    def pdf(doc_id: str, db: DB, user: USER):
+    def pdf(doc_id: str, db: DB, user: USER, inline: bool = False):
         doc = a.owned(db, m.Document, doc_id, user.tenant_id)
         a.serialize_doc(db, doc, user)
         if user.role == "Warehouse":
@@ -537,7 +567,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         contact = a.owned(db, m.Contact, doc.contact_id, user.tenant_id) if doc.contact_id else None
         filename = (doc.number or doc.id).replace("/", "-") + ".pdf"
-        return Response(invoice_pdf(company, doc, contact), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+        return Response(invoice_pdf(company, doc, contact, a.outstanding(db, doc) if doc.kind in {"sale", "purchase_bill"} and doc.status == "posted" else None), media_type="application/pdf", headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'})
 
     @app.get("/api/v1/accounts")
     def accounts(db: DB, user: FIN):

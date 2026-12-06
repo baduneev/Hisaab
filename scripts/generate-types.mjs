@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import openapiTS, { astToString } from 'openapi-typescript';
-const response = await fetch('http://127.0.0.1:8008/openapi.json');
+const response = await fetch((process.env.HISAAB_API_URL ?? 'http://127.0.0.1:8008') + '/openapi.json');
 if (!response.ok) throw new Error('Start the API before generating types');
 const schema = await response.json();
 await fs.mkdir('web/generated', { recursive: true });

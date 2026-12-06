@@ -15,6 +15,14 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), / })).toBeVisible();
 });
 
+/** Searches the invoice line's product picker and chooses the first match. */
+async function pickProduct(page: import('@playwright/test').Page, line: number, query: string) {
+  const box = page.getByRole('combobox', { name: `Product ${line}`, exact: true });
+  await box.click();
+  await box.fill(query);
+  await page.getByRole('option', { name: new RegExp(query, 'i') }).first().click();
+}
+
 test('owner can inspect collection evidence and create a contact', async ({ page }) => {
   await page.getByRole('link', { name: 'Contacts', exact: true }).click();
   await page.getByRole('button', { name: 'Add contact' }).click();
@@ -42,7 +50,7 @@ test('invoice draft survives a reload and posts once', async ({ page }) => {
   await page.getByRole('link', { name: 'Sales', exact: true }).click();
   await page.getByRole('link', { name: 'New invoice', exact: true }).click();
   await page.getByLabel('Customer', { exact: true }).selectOption({ label: 'Pokhara Mart' });
-  await page.getByLabel('Product 1', { exact: true }).selectOption({ label: 'Basmati rice · 25 kg bag' });
+  await pickProduct(page, 1, 'Basmati');
   await page.getByLabel('Quantity 1').fill('1');
   await page.getByLabel('Notes').fill('Browser verified draft');
   await page.reload();
@@ -94,11 +102,56 @@ test('capture desktop and mobile with no application crashes', async ({ page }, 
 test('restored invoice waits for warehouse choices before it can be saved',async({page})=>{
   await page.goto('/new/sale');
   await page.getByLabel('Customer', { exact: true }).selectOption({label:'Pokhara Mart'});
-  await page.getByLabel('Product 1',{exact:true}).selectOption({label:'Basmati rice · 25 kg bag'});
+  await pickProduct(page, 1, 'Basmati');
   await page.getByLabel('Notes').fill('Slow warehouse restoration');
   await page.route('**/api/v1/warehouses',async route=>{await new Promise(resolve=>setTimeout(resolve,2000));await route.continue();});
   await page.reload();
   await expect(page.getByLabel('Notes')).toHaveValue('Slow warehouse restoration');
   await expect(page.getByRole('button',{name:'Save draft',exact:true})).toBeDisabled();
   await expect(page.getByRole('button',{name:'Save draft',exact:true})).toBeEnabled();
+});
+
+test('new sale defaults to walk-in and can create a made-to-order item from search', async ({ page }) => {
+  await page.goto('/new/sale');
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue(/.+/);
+  const box = page.getByRole('combobox', { name: 'Product 1', exact: true });
+  await box.click();
+  await box.fill('Wedding card print');
+  await page.getByRole('option', { name: /Create/ }).click();
+  await page.getByLabel('Service or made-to-order').check();
+  await expect(page.getByLabel(/Stock on hand/)).toHaveCount(0);
+});
+
+test('print shop flow: add stock, invoice tracked as a job, A4 print', async ({ page }) => {
+  const sku = 'E2E-' + Date.now().toString(36);
+  await page.goto('/inventory');
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByLabel('Product name', { exact: true }).fill('Shield ' + sku);
+  await page.getByLabel('SKU', { exact: true }).fill(sku);
+  await page.getByLabel('Sale price (NPR)').fill('900');
+  await page.getByRole('button', { name: 'Save product' }).click();
+  await page.getByPlaceholder(/Search products/).fill(sku);
+  const row = page.getByRole('row').filter({ hasText: sku });
+  await expect(row.getByRole('cell', { name: 'Out of stock' })).toBeVisible();
+  await row.getByRole('button', { name: 'Add stock' }).click();
+  await page.getByLabel(/^Quantity/).fill('5');
+  await page.getByLabel(/Cost per unit/).fill('400');
+  await page.locator('.modal').getByRole('button', { name: 'Add stock' }).click();
+  await expect(row.getByRole('cell', { name: 'In stock' })).toBeVisible();
+
+  await page.goto('/new/sale');
+  const box = page.getByRole('combobox', { name: 'Product 1', exact: true });
+  await box.click(); await box.fill(sku);
+  await page.getByRole('option', { name: new RegExp(sku) }).click();
+  await page.getByLabel(/Job details/).fill('Engraved name plate');
+  await page.getByLabel(/Track as a job/).check();
+  await page.getByRole('button', { name: /Save draft/ }).click();
+  await expect(page.getByRole('heading', { name: 'Job status' })).toBeVisible();
+  await expect(page.getByText('Engraved name plate')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Print (A4)' })).toBeVisible();
+  const id = page.url().split('/').pop();
+  const pdf = await page.request.get(`/api/v1/documents/${id}/pdf?inline=true`);
+  expect(pdf.headers()['content-disposition']).toContain('inline');
+  await page.goto('/jobs');
+  await expect(page.getByText(/Engraved name plate/)).toBeVisible();
 });

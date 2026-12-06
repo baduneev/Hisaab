@@ -55,3 +55,13 @@ def test_database_rejects_balanced_append_to_posted_journal(client, trading):
         with client.app.state.engine.begin() as conn:
             journal=conn.execute(text("SELECT id,tenant_id FROM journals WHERE document_id=:id"),{"id":doc["id"]}).first()
             conn.execute(text("INSERT INTO ledger_lines (id,tenant_id,journal_id,account,debit,credit) VALUES ('append-debit',:tenant,:journal,'1000',1,0), ('append-credit',:tenant,:journal,'3000',0,1)"),{"tenant":journal.tenant_id,"journal":journal.id})
+
+
+def test_posted_document_allows_only_job_fields_to_change(client, trading):
+    doc = post_doc(client, "opening_stock", trading, lines=[{"product_id": trading["product"], "quantity": "1", "unit_price": "10"}])
+    engine = client.app.state.engine
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE documents SET job_status = 'received' WHERE id = :id"), {"id": doc["id"]})
+    with pytest.raises(Exception, match="immutable"):
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE documents SET total = total + 1 WHERE id = :id"), {"id": doc["id"]})
