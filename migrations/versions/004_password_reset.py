@@ -1,4 +1,4 @@
-"""One-time password reset tokens."""
+"""One-time password reset tokens (added to databases created before this release)."""
 from alembic import op
 import sqlalchemy as sa
 
@@ -9,6 +9,10 @@ depends_on = None
 
 
 def upgrade():
+    # 001 builds the schema from the current models, so a database created from scratch
+    # already has this table; only databases created before this release need it added.
+    if sa.inspect(op.get_bind()).has_table("password_reset_tokens"):
+        return
     op.create_table(
         "password_reset_tokens",
         sa.Column("token_hash", sa.String(64), primary_key=True),
