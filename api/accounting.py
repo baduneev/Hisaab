@@ -244,7 +244,11 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
                     raise HTTPException(422, "Discount cannot exceed the line value")
                 line_tax = money(line_net * rate / 100)
             cost = ZERO
-            if doc.kind in {"goods_receipt", "opening_stock"} or (doc.kind == "stock_adjustment" and data.adjustment == "increase"):
+            if not product.track_stock:
+                # Services carry no stock: they can be sold, quoted, billed and returned, but never received or moved.
+                if doc.kind in {"goods_receipt", "opening_stock", "stock_adjustment", "transfer", "purchase_return"}:
+                    raise HTTPException(422, f"{product.name} is a service and holds no stock")
+            elif doc.kind in {"goods_receipt", "opening_stock"} or (doc.kind == "stock_adjustment" and data.adjustment == "increase"):
                 cost = line_net
                 if cost <= 0:
                     raise HTTPException(422, "Incoming stock must have a positive purchase cost")
@@ -265,7 +269,7 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
                 # Return at the receipt's cost; recognize any difference from current average explicitly.
                 cost = stock_cost(db, tenant.id, product.id, doc.warehouse_id, qty)
                 change_stock(db, tenant.id, doc, product.id, doc.warehouse_id, -qty, -cost)
-            lines.append({"product_id": product.id, "name": product.name, "sku": product.sku, "unit": product.unit, "quantity": str(qty), "unit_price": str(unit_price if item.unit == "base" else unit_price / product.pack_size), "discount": str(discount), "tax_rate": str(rate), "net": str(line_net), "tax": str(line_tax), "total": str(line_net + line_tax), "cost": str(cost)})
+            lines.append({"description": item.description.strip(), "product_id": product.id, "name": product.name, "sku": product.sku, "unit": product.unit, "quantity": str(qty), "unit_price": str(unit_price if item.unit == "base" else unit_price / product.pack_size), "discount": str(discount), "tax_rate": str(rate), "net": str(line_net), "tax": str(line_tax), "total": str(line_net + line_tax), "cost": str(cost)})
             net += line_net
             tax += line_tax
             cost_total += cost

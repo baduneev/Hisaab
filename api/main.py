@@ -437,6 +437,22 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         a.audit(db, user, "product.created", row.id)
         return {"id": row.id, **data.model_dump(mode="json")}
 
+    @app.put("/api/v1/products/{product_id}")
+    def update_product(product_id: str, data: s.ProductIn, db: DB, user: USER):
+        require(user, FINANCE | {"Warehouse"})
+        row = a.owned(db, m.Product, product_id, user.tenant_id)
+        if row.track_stock and not data.track_stock:
+            held = db.scalar(select(func.coalesce(func.sum(m.Stock.quantity), 0)).where(m.Stock.tenant_id == user.tenant_id, m.Stock.product_id == row.id))
+            if held and Decimal(held) != 0:
+                raise HTTPException(422, "This product still has stock. Sell, return or adjust it to zero before making it a service.")
+        if data.sku != row.sku and db.scalar(select(m.Product.id).where(m.Product.tenant_id == user.tenant_id, m.Product.sku == data.sku)):
+            raise HTTPException(409, "Another product already uses this SKU")
+        for key, value in data.model_dump().items():
+            setattr(row, key, value)
+        db.flush()
+        a.audit(db, user, "product.updated", row.id)
+        return {"id": row.id, **data.model_dump(mode="json")}
+
     @app.get("/api/v1/warehouses")
     def warehouses(db: DB, user: USER):
         return [{"id": x.id, "name": x.name, "branch": x.branch} for x in db.scalars(select(m.Warehouse).where(m.Warehouse.tenant_id == user.tenant_id).order_by(m.Warehouse.name))]

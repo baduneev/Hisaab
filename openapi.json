@@ -74,6 +74,22 @@
         }
       }
     },
+    "/api/v1/auth/challenge": {
+      "get": {
+        "summary": "Auth Challenge",
+        "operationId": "auth_challenge_api_v1_auth_challenge_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "summary": "Login",
@@ -516,6 +532,23 @@
         }
       }
     },
+    "/api/v1/contacts/walk-in": {
+      "post": {
+        "summary": "Walk In Contact",
+        "description": "The shared customer for counter sales where the buyer gives no name. Created on first use.",
+        "operationId": "walk_in_contact_api_v1_contacts_walk_in_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/contacts/{contact_id}/statement": {
       "get": {
         "summary": "Statement",
@@ -583,6 +616,53 @@
         },
         "responses": {
           "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{product_id}": {
+      "put": {
+        "summary": "Update Product",
+        "operationId": "update_product_api_v1_products__product_id__put",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -2704,6 +2784,12 @@
             ],
             "title": "Unit",
             "default": "base"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Description",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -2878,6 +2964,11 @@
             ],
             "title": "Reorder Level",
             "default": "0"
+          },
+          "track_stock": {
+            "type": "boolean",
+            "title": "Track Stock",
+            "default": true
           }
         },
         "additionalProperties": false,

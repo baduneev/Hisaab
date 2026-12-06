@@ -77,6 +77,7 @@ class ProductIn(Input):
     pack_size: Quantity = Decimal("1")
     sale_price: Money = Decimal("0")
     reorder_level: Annotated[Decimal, Field(ge=0, le=999999999, decimal_places=4)] = Decimal("0")
+    track_stock: bool = True
 
 
 class WarehouseIn(Input):
@@ -91,6 +92,8 @@ class Item(Input):
     discount: Money = Decimal("0")
     tax_rate: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)] = Decimal("0")
     unit: Literal["base", "pack"] = "base"
+    # Free text printed under the item: job details such as "500 cards, 2-colour, matte".
+    description: str = Field(default="", max_length=300)
 
 
 class Entry(Input):

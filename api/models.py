@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, CheckConstraint, create_engine, event
+from sqlalchemy import true, Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, CheckConstraint, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -101,6 +101,9 @@ class Product(Base):
     pack_size: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=1)
     sale_price: Mapped[Decimal] = mapped_column(Numeric(20, 2), default=0)
     reorder_level: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=0)
+    # False for services and made-to-order work (printing jobs, design, delivery): sold at a price
+    # set per invoice, never held in stock, so no stock check or cost of goods applies.
+    track_stock: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
 class Document(Base):
