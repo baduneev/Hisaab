@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, text, func
+from sqlalchemy import delete, select, text, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import settings
@@ -21,12 +21,14 @@ from . import models as m, schemas as s, accounting as a, reports, insights, imp
 from .calendar import calendar_info, today
 from .security import password_hash, verify_password, authenticated, new_session, require, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
+from .admin import create_company, CompanyExists
 
 logger = logging.getLogger("hisaab")
 
 
-def create_app(database_url=None, testing=False):
+def create_app(database_url=None, testing=False, registration_enabled=None):
     engine, factory = m.database(database_url or settings.database_url)
+    registration_open = settings.registration_enabled if registration_enabled is None else registration_enabled
 
     @asynccontextmanager
     async def lifespan(app):
@@ -122,18 +124,20 @@ def create_app(database_url=None, testing=False):
         db.execute(text("SELECT 1"))
         return {"status": "ok", "database": "ready", "version": "0.1.0", "tax_billing_enabled": settings.tax_billing_enabled}
 
+    @app.get("/api/v1/auth/options")
+    def auth_options():
+        return {"registration_enabled": registration_open, "demo_mode": settings.demo_mode}
+
     @app.post("/api/v1/auth/register", status_code=201)
     def register(data: s.Register, request: Request, response: Response, db: DB):
+        if not registration_open:
+            raise HTTPException(403, "New workspaces are created by your administrator. Ask them for an account.")
         auth_limit(request, "register")
-        tenant = m.Tenant(name=data.company)
-        db.add(tenant)
-        db.flush()
-        user = m.User(tenant_id=tenant.id, name=data.name, email=data.email.lower(), password_hash=password_hash(data.password), role="Owner")
-        db.add(user)
-        db.flush()
-        db.add(m.Warehouse(tenant_id=tenant.id, name="Main warehouse", branch="Main branch"))
+        try:
+            user = create_company(db, data)
+        except CompanyExists:
+            raise HTTPException(409, "A conflicting record already exists. Refresh and check for duplicates.")
         session_cookie(response, new_session(db, user, settings.session_hours))
-        a.audit(db, user, "company.created", tenant.id)
         return user_info(db, user)
 
     @app.post("/api/v1/auth/login")
@@ -182,6 +186,65 @@ def create_app(database_url=None, testing=False):
         db.flush()
         a.audit(db, user, "user.created", new.id, {"role": new.role})
         return {"id": new.id, "name": new.name, "email": new.email, "role": new.role}
+
+    def end_sessions(db, user_id, keep=None):
+        query = delete(m.AuthSession).where(m.AuthSession.user_id == user_id)
+        if keep:
+            query = query.where(m.AuthSession.token_hash != hashlib.sha256(keep.encode()).hexdigest())
+        db.execute(query)
+
+    def team_member(db, owner, user_id):
+        # Serialize team changes per company so two Owners cannot remove each other at once.
+        a.tenant_lock(db, owner.tenant_id)
+        db.refresh(owner)
+        require(owner, {"Owner"})
+        if not owner.active:
+            raise HTTPException(401, "This account is inactive")
+        if user_id == owner.id:
+            raise HTTPException(409, "You cannot change your own access here. Use My account for your password, or ask another Owner.")
+        return a.owned(db, m.User, user_id, owner.tenant_id)
+
+    @app.patch("/api/v1/users/{user_id}")
+    def update_user(user_id: str, data: s.UserUpdate, db: DB, user: USER):
+        require(user, {"Owner"})
+        member = team_member(db, user, user_id)
+        changes = {}
+        if data.role is not None and data.role != member.role:
+            changes["role"] = [member.role, data.role]
+            member.role = data.role
+        if data.active is not None and data.active != member.active:
+            changes["active"] = [member.active, data.active]
+            member.active = data.active
+            if not data.active:
+                end_sessions(db, member.id)
+        if changes:
+            db.flush()
+            owners = db.scalar(select(func.count()).select_from(m.User).where(m.User.tenant_id == user.tenant_id, m.User.role == "Owner", m.User.active == True))
+            if not owners:
+                raise HTTPException(409, "The company needs at least one active Owner")
+            a.audit(db, user, "user.updated", member.id, changes)
+        return {"id": member.id, "name": member.name, "email": member.email, "role": member.role, "active": member.active}
+
+    @app.post("/api/v1/users/{user_id}/password")
+    def reset_password(user_id: str, data: s.PasswordReset, db: DB, user: USER):
+        require(user, {"Owner"})
+        member = team_member(db, user, user_id)
+        member.password_hash = password_hash(data.password)
+        end_sessions(db, member.id)
+        a.audit(db, user, "user.password_reset", member.id)
+        return {"id": member.id, "signed_out": True}
+
+    @app.post("/api/v1/me/password")
+    def change_password(data: s.PasswordChange, request: Request, db: DB, user: USER):
+        auth_limit(request, "password")
+        if not verify_password(data.current_password, user.password_hash):
+            raise HTTPException(400, "Your current password is incorrect")
+        if data.new_password == data.current_password:
+            raise HTTPException(400, "Choose a new password that differs from the current one")
+        user.password_hash = password_hash(data.new_password)
+        end_sessions(db, user.id, keep=request.cookies.get("hisaab_session"))
+        a.audit(db, user, "user.password_changed", user.id)
+        return {"changed": True}
 
     @app.get("/api/v1/contacts")
     def contacts(db: DB, user: USER):

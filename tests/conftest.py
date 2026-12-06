@@ -18,7 +18,7 @@ def client(tmp_path):
         with admin.connect() as conn:
             conn.execute(text(f'CREATE DATABASE "{database_name}"'))
         url = make_url(url).set(database=database_name).render_as_string(hide_password=False)
-    app = create_app(url, testing=True)
+    app = create_app(url, testing=True, registration_enabled=True)
     with TestClient(app) as c:
         response = c.post("/api/v1/auth/register", json={"company": "Test Traders", "name": "Owner", "email": "owner@test.np", "password": "Test-password-2026!"})
         assert response.status_code == 201, response.text

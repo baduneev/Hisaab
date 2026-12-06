@@ -4,6 +4,7 @@ export type DocInput = components['schemas']['DocumentIn'];
 export type Kind = DocInput['kind'];
 export type Contact = components['schemas']['ContactIn'] & { id: string; balance?: string };
 export type Product = Omit<components['schemas']['ProductIn'], 'sale_price' | 'reorder_level' | 'pack_size'> & { id: string; sale_price: string; reorder_level: string; pack_size: string };
+export type AuthOptions = { registration_enabled: boolean; demo_mode: boolean };
 export type Warehouse = { id: string; name: string; branch: string };
 export type Me = { id: string; name: string; email: string; role: string; tenant_id: string; company: { id: string; name: string; pan: string; address: string; vat_registered: boolean; demo: boolean; locked_through: string | null }; tax_billing_enabled: boolean; today: string; calendar: { ad: string; bs: string; fiscal_year: string } };
 export type Aging = { id: string; number: string; contact_id: string; contact_name: string; date: string; due_date: string; amount: string; days_overdue: number; bucket: string; href: string };

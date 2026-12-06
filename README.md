@@ -28,15 +28,14 @@ cp .env.example .env
 Build and start the application:
 
 ```sh
-docker compose up -d --build --wait api
-docker compose --profile operations up -d worker
+docker compose up -d --build --wait
 ```
 
-Open **http://127.0.0.1:8008**. API documentation is at **http://127.0.0.1:8008/docs**. Database migrations and sample-data setup run automatically. The worker processes queued PDFs, imports, and insight jobs.
+Open **http://127.0.0.1:8008**. API documentation is at **http://127.0.0.1:8008/docs**. Database migrations and sample-data setup run automatically. The worker processes queued PDFs, imports, and insight jobs. All three containers restart automatically after a crash or a reboot of Docker/the host (`restart: unless-stopped`), and their logs rotate at 5 × 10 MB per service.
 
-The sample owner login is **`owner@hisaab.demo` / `Hisaab-demo-2026!`**. `.env.example` enables this demo and HTTP cookies for local use. Self-service registration creates an empty, isolated company. Every dashboard figure is derived from posted transactions. For real deployments, use a clean database and `DEMO_MODE=false`; changing the flag does not delete an existing demo account.
+The sample owner login is **`owner@hisaab.demo` / `Hisaab-demo-2026!`**. `.env.example` enables this demo and HTTP cookies for local use. Self-service registration is off by default; set `REGISTRATION_ENABLED=true` to let visitors create an empty, isolated company from the sign-in page. Every dashboard figure is derived from posted transactions. For real deployments, use a clean database and `DEMO_MODE=false`; changing the flag does not delete an existing demo account.
 
-Database files persist in the `hisaab_data` Docker volume. Stop all services while keeping the data with `docker compose --profile operations stop`. Inspect startup problems with `docker compose logs --tail=100 api database`; ports **8008** and **55438** must be available on the host.
+Database files persist in the `hisaab_data` Docker volume. Stop all services while keeping the data with `docker compose stop`; a stopped service stays stopped until you start it again. Inspect startup problems with `docker compose logs --tail=100 api worker database`; ports **8008** and **55438** must be available on the host.
 
 ## Native development on Windows
 
@@ -62,7 +61,7 @@ npm run dev
 
 Open **http://127.0.0.1:5188**. API documentation: **http://127.0.0.1:8008/docs**.
 
-If the Docker API is already running, stop it before starting a development API on the same port: `docker compose --profile operations stop api worker`. To stop the complete local deployment while keeping its database volume, run `docker compose --profile operations stop`.
+If the Docker API is already running, stop it before starting a development API on the same port: `docker compose stop api worker`. To stop the complete local deployment while keeping its database volume, run `docker compose stop`.
 
 For native development on macOS/Linux, use `python3 -m venv .venv`, activate it with `source .venv/bin/activate`, then run `pip install -r requirements.lock.txt`, `npm ci`, `npm run build`, `docker compose up -d --wait database`, and `python -m alembic upgrade head`. Start `python -m uvicorn api.main:app --host 127.0.0.1 --port 8008 --reload --reload-dir api` and `npm run dev` in separate terminals. Copy `.env.example` to `.env` first. Run `python -m api.worker` in a third terminal when testing queued jobs.
 
@@ -74,14 +73,29 @@ Keep local settings and secrets in `.env`, which Git ignores. Use server-side se
 | --- | --- |
 | `DATABASE_URL` | Native API database connection; defaults to the local database on port 55438. Compose supplies its own internal database address. |
 | `POSTGRES_PASSWORD` | Compose database password; the example value is for local development. If changed, also update the password in `DATABASE_URL` for native tools. Changing it does not reset a password in an existing database volume. |
-| `DEMO_MODE` | `true` creates the labeled sample company; use `false` with a clean database for real businesses. |
+| `DEMO_MODE` | `true` creates the labeled sample company and shows its login on the sign-in page; use `false` with a clean database for real businesses. |
+| `REGISTRATION_ENABLED` | `false` (default) hides sign-up and rejects `/auth/register`; create companies with `python -m api.admin create-company`. `true` allows self-service sign-up. |
 | `COOKIE_SECURE` | `false` for local HTTP; `true` behind HTTPS. |
 | `ENCRYPTION_KEY` | Fernet key required by backup creation and restoration; see the backup instructions below. |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | Optional HTTPS OpenAI-compatible provider URL, server-side credential, and model identifier. Leave blank to use deterministic insights. |
 | `AI_DAILY_LIMIT` | Maximum AI requests per tenant per day; defaults to 25. |
 | `TAX_BILLING_ENABLED` | Must remain `false`; live tax billing is not implemented. Compose enforces `false`. |
 
-After changing Docker environment settings, rerun `docker compose up -d api` and `docker compose --profile operations up -d worker` so the containers are recreated with the new configuration. Never put AI keys in `VITE_*` variables or frontend code.
+After changing Docker environment settings, rerun `docker compose up -d` so the containers are recreated with the new configuration. Never put AI keys in `VITE_*` variables or frontend code.
+
+## Creating the first company
+
+With registration disabled, create each client company and its Owner on the server. The command prompts for the password without echoing it (or reads `HISAAB_OWNER_PASSWORD`):
+
+```sh
+# Docker deployment
+docker compose exec api python -m api.admin create-company --company "Client Traders" --name "Owner Name" --email owner@example.com
+
+# Native installation
+.venv/Scripts/python.exe -m api.admin create-company --company "Client Traders" --name "Owner Name" --email owner@example.com
+```
+
+The Owner then signs in and adds staff accounts from Settings.
 
 ## Repository layout
 
@@ -97,6 +111,7 @@ After changing Docker environment settings, rerun `docker compose up -d api` and
 ## Implemented workflows
 
 - Company registration, hashed passwords, expiring HttpOnly sessions, five server-enforced roles, multiple branches/warehouses, fiscal-period locks, and append-only audit history.
+- Team management for Owners: change roles, deactivate and reactivate accounts, and set temporary passwords. Deactivation and password resets end that person's sessions on every device; any user can change their own password under Settings → My account, which signs out their other devices. A company always keeps an active Owner, and Owners cannot change their own access.
 - Customer/supplier records, PAN validation, credit terms, invoice history, running statements, aging, partial payments, invoice allocations, and unallocated advances.
 - Quotations, sales, cash sales, discounts, purchase orders, goods receipts, supplier bills, original-document-linked returns, expenses, balanced journals, and exact manual journal reversals.
 - Perpetual inventory, decimal quantities, pack conversion, moving weighted-average cost, original sale-cost restoration on returns, stock transfers, adjustments, and opening stock.
@@ -106,7 +121,7 @@ After changing Docker environment settings, rerun `docker compose up -d api` and
 - Manual CSV bank reconciliation against the same account, exact signed amount, and transaction date. Optional bank-provided reference distinguishes otherwise identical statement rows.
 - Evidence-linked insights for collections, reorder thresholds, no recorded sales for 60 days, product margin changes, customer concentration, and comparable-period gross profit.
 - Optional AI explanations through an HTTPS OpenAI-compatible provider. The model receives aggregate figures and a classified topic, never raw user questions, customer identities, credentials, arbitrary SQL, or write tools. Provider failure keeps deterministic explanations and evidence available; daily request caps apply.
-- Durable jobs for imports, PDF generation, and insight snapshots. Run `.venv/Scripts/python.exe -m api.worker` in a separate process, or `docker compose --profile operations up -d worker` after building the image. Workers recheck tenant and user access before execution. A crashed worker transaction rolls back so a pending job can be picked up again; completed/failed jobs remain inspectable through the API.
+- Durable jobs for imports, PDF generation, and insight snapshots. Run `.venv/Scripts/python.exe -m api.worker` in a separate process, or use the `worker` service that `docker compose up -d` starts. Workers recheck tenant and user access before execution. A crashed worker transaction rolls back so a pending job can be picked up again; completed/failed jobs remain inspectable through the API.
 
 ## Accounting guarantees and intentional limits
 

@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://hisaab:hisaab-local-only@127.0.0.1:55438/hisaab"
     demo_mode: bool = False
+    registration_enabled: bool = False
     cookie_secure: bool = True
     tax_billing_enabled: bool = False
     encryption_key: str = ""
