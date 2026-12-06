@@ -49,6 +49,14 @@ class AuthSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AuthThrottle(Base):
+    """Sign-in counters and spent bot-check challenges, shared by every API instance."""
+    __tablename__ = "auth_throttle"
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    bucket: Mapped[int] = mapped_column(Integer)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class PasswordResetToken(Base):
     """One-time reset link. Only the SHA-256 of the token is stored."""
     __tablename__ = "password_reset_tokens"
@@ -239,7 +247,15 @@ class AIUsage(Base):
 
 
 def database(url):
-    engine = create_engine(url, pool_pre_ping=True, **({"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}))
+    if url.startswith("sqlite"):
+        options = {"connect_args": {"check_same_thread": False}}
+    elif ":6543/" in url:
+        # Supabase transaction pooler: no server-side prepared statements, no client pool in serverless.
+        from sqlalchemy.pool import NullPool
+        options = {"connect_args": {"prepare_threshold": None}, "poolclass": NullPool}
+    else:
+        options = {}
+    engine = create_engine(url, pool_pre_ping=True, **options)
     if url.startswith("sqlite"):
         @event.listens_for(engine, "connect")
         def sqlite_foreign_keys(connection, record):

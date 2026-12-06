@@ -862,3 +862,119 @@ a.workspace strong { color: var(--color-on-deep); } a.workspace span { color: va
 .backup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .backup-select select { min-height: 42px; width: auto; }
 .backup-actions .text-button { min-height: 44px; color: var(--color-error); }
+
+/* ── Page loading: top progress bar, page skeleton, route fade ─────────────────────────── */
+.top-progress { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: var(--z-toast); pointer-events: none; opacity: 0; transition: opacity 200ms ease; }
+.top-progress.is-visible { opacity: 1; }
+.top-progress-bar { height: 100%; background: var(--color-accent); transform-origin: left; transition: transform 200ms var(--ease-out); box-shadow: 0 0 6px color-mix(in srgb, var(--color-accent) 60%, transparent); }
+.route-view { animation: route-in 180ms var(--ease-out); }
+@keyframes route-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.sk { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--color-paper-2) 0%, var(--color-paper-3) 45%, var(--color-paper-2) 90%); background-size: 220% 100%; animation: shimmer 1.3s linear infinite; }
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.page-skeleton { display: grid; gap: var(--space-lg); }
+.sk-heading { display: grid; gap: 10px; }
+.sk-title { width: 38%; height: 30px; } .sk-sub { width: 62%; height: 14px; }
+.sk-metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: var(--space-md); }
+.sk-metric { display: grid; gap: 10px; padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-cotton); }
+.sk-label { width: 55%; height: 12px; } .sk-figure { width: 80%; height: 24px; }
+.sk-table { border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-cotton); }
+.sk-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr .8fr; gap: var(--space-md); padding: 16px var(--space-md); border-top: 1px solid var(--color-rule); }
+.sk-row:first-child { border-top: 0; } .sk-row .sk { height: 14px; } .sk-amount { justify-self: end; width: 70%; }
+.skeleton>div { background: linear-gradient(90deg, var(--color-paper-2) 0%, var(--color-paper-3) 45%, var(--color-paper-2) 90%); background-size: 220% 100%; animation: shimmer 1.3s linear infinite; }
+
+/* ── Credit ─────────────────────────────────────────────────────────────────────────────── */
+.credit { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.credit-heart { color: var(--color-error); }
+.credit a { color: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 3px; }
+.credit a:hover { color: var(--color-ink); }
+.signin-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
+.app-footer { flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
+.topbar-mark { display: none; }
+
+/* ── Phone: an app, not a shrunken website ──────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  html { font-size: 15px; -webkit-text-size-adjust: 100%; }
+  body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+  /* Sticky app bar: logo, search, tools. Translucent so content scrolls under it. */
+  .topbar { position: sticky; top: 0; z-index: var(--z-sticky); height: 56px; padding: 0 12px; gap: 8px;
+    background: color-mix(in srgb, var(--color-paper) 88%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    border-bottom: 1px solid var(--color-rule); padding-top: env(safe-area-inset-top); }
+  .topbar-mark { display: inline-flex; flex: none; }
+  .topbar-mark img { border-radius: 9px; }
+  .global-search { flex: 1; min-width: 0; height: 38px; border-radius: 10px; }
+  .global-search input { font-size: 0.875rem; }
+  .topbar-tools .small-button { height: 36px; min-width: 36px; padding-inline: 8px; }
+  .topbar-tools .fiscal-label { display: none; }
+  .main-content { padding: 16px 14px calc(76px + env(safe-area-inset-bottom)); }
+  .page-heading { gap: 12px; margin-bottom: 16px; }
+  .page-heading h1 { font-size: 1.45rem; line-height: 1.15; letter-spacing: -0.02em; }
+  .page-heading p { font-size: 0.85rem; }
+  .heading-actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .heading-actions > .button:first-child:last-child, .heading-actions > .segmented { grid-column: 1/-1; }
+  .heading-actions > .segmented { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .heading-actions > .segmented > * { justify-content: center; }
+  .button, .small-button { min-height: 44px; }
+  .button { border-radius: 12px; font-size: 0.9rem; }
+  /* Cards read as grouped sections with tighter padding, like native list groups. */
+  .panel, .report-sheet, .ask-panel { border-radius: 14px; }
+  .money-panel { padding: 18px; }
+  .money-total { font-size: 1.85rem; }
+  .metric > strong { font-size: 1.15rem; }
+  .sk-metrics { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+  .sk-row { grid-template-columns: 1fr .8fr; } .sk-row .sk:nth-child(2), .sk-row .sk:nth-child(3) { display: none; }
+  /* Bottom tab bar with a pill marker on the active tab. */
+  .tab-bar { background: color-mix(in srgb, var(--color-cotton) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); padding-bottom: env(safe-area-inset-bottom); }
+  .tab-bar a, .tab-bar button { min-height: 60px; font-size: 0.7rem; gap: 3px; }
+  .tab-bar a.active { box-shadow: none; color: var(--color-ink); }
+  .tab-bar a.active svg { background: color-mix(in srgb, var(--color-accent) 32%, transparent); border-radius: 999px; padding: 3px 14px; box-sizing: content-box; }
+  .app-footer { padding-bottom: 8px; font-size: 0.7rem; }
+  .signin-foot { font-size: 0.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-view, .sk, .skeleton>div { animation: none; }
+  .top-progress-bar { transition: none; }
+}
+/* Speed: intro animations used to stagger in over ~2s, which read as a slow app.
+   Everything inside a page now settles within about a third of a second. */
+.route-view *:not(.sk):not(.skeleton>div):not([class*="spin"]) { animation-delay: 0s !important; animation-duration: 0.32s !important; }
+.hp-field { position: absolute !important; left: -10000px !important; width: 1px; height: 1px; opacity: 0; }
+
+/* ── Brand lockup: heavy rounded wordmark with a round lime full stop (matches the logo artwork) ── */
+.brand { font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", var(--font-display); font-weight: 800; letter-spacing: -0.045em; gap: 10px; }
+.brand img { border-radius: 10px; box-shadow: 0 1px 2px #0f2a1e33; }
+.brand-period { display: inline-block; width: 0.26em; height: 0.26em; margin-left: 0.06em; border-radius: 50%; background: #b5e33c; color: transparent; vertical-align: baseline; overflow: hidden; }
+:root:not([data-theme="dark"]) .brand-period { background: #8cc21f; }
+.topbar-mark img { border-radius: 9px; }
+
+/* ── Sidebar navigation: quiet hover, one clear active state ─────────────────────────────── */
+.sidebar nav>.nav-group>a, .sidebar-bottom>a { position: relative; border-radius: 10px; transition: background-color 140ms ease, color 140ms ease; }
+.sidebar nav>.nav-group>a svg, .sidebar-bottom>a svg { flex: none; color: var(--color-muted); transition: color 140ms ease, transform 160ms var(--ease-out); }
+.sidebar nav>.nav-group>a:hover, .sidebar-bottom>a:hover { background: color-mix(in srgb, var(--color-ink) 6%, transparent); color: var(--color-ink); }
+.sidebar nav>.nav-group>a:hover svg, .sidebar-bottom>a:hover svg { color: var(--color-ink); transform: translateX(1px); }
+/* Active: deep forest row, lime marker on the left edge, lime icon. */
+.sidebar nav>.nav-group>a.active, .sidebar nav>.nav-group>a.active:hover { background: var(--color-deep); color: var(--color-on-deep); font-weight: 650; box-shadow: 0 1px 2px #0f2a1e2e, inset 0 1px 0 #ffffff14; }
+.sidebar nav>.nav-group>a.active svg { color: var(--color-accent); transform: none; }
+.sidebar nav>.nav-group>a.active::before { content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--color-accent); }
+.sidebar nav>.nav-group>a:focus-visible, .sidebar-bottom>a:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.sidebar nav>.nav-group>a:active { transform: scale(0.99); }
+@media (prefers-reduced-motion: reduce) { .sidebar nav a, .sidebar nav a svg { transition: none; } }
+
+/* ── Quick add (new customer / new product without leaving the invoice) ─────────────────── */
+.contact-picker { display: grid; gap: 10px; }
+.quick-add { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: start; gap: 10px 12px; padding: 14px; border: 1px dashed var(--color-rule-2); border-radius: 12px; background: var(--color-paper-2); }
+.quick-add > svg { margin-top: 34px; color: var(--color-muted); }
+.quick-add .field { margin: 0; }
+.quick-add-actions { display: flex; align-items: center; gap: 6px; margin-top: 26px; }
+.quick-add .notice { grid-column: 1/-1; }
+.quick-product { grid-column: 1/-1; grid-template-columns: minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto; }
+@media (max-width: 640px) {
+  .quick-add, .quick-product { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .quick-add > svg { display: none; }
+  .quick-add .field:first-of-type { grid-column: 1/-1; }
+  .quick-add-actions { grid-column: 1/-1; margin-top: 0; }
+  .quick-add-actions .button { flex: 1; }
+}
+.quick-add-note { grid-column: 1/-1; margin: 0; font-size: 0.78rem; color: var(--color-muted); }
+.quick-product { grid-template-columns: repeat(3, minmax(0,1fr)); }
+.quick-product .field:first-child { grid-column: span 2; }
+.quick-product .quick-add-actions { grid-column: 1/-1; margin-top: 0; justify-content: flex-end; }
