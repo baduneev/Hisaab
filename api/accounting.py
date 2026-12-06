@@ -443,11 +443,11 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
     if doc.kind in {"receipt", "payment"}:
         allocate(db, user, doc, data.allocations)
     doc.status = "posted"
-    db.flush()
-    apply_advances(db, user, doc)
     doc.posted_at = m.now()
     doc.version += 1
     db.add(m.Idempotency(tenant_id=tenant.id, key=key, operation=operation, result_id=doc.id))
     audit(db, user, "transaction.posted", doc.id, {"number": doc.number, "total": str(total)})
     db.flush()
+    # Only after the posted record is final: advances touch allocations, never the document itself.
+    apply_advances(db, user, doc)
     return doc
