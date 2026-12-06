@@ -161,6 +161,8 @@ class DocumentOut(BaseModel):
     payload: dict
     version: int
     job_status: str | None = None
+    converted_to: dict | None = None
+    advance_paid: str | None = None
     delivery_date: str | None = None
     created_at: str
     posted_at: str | None

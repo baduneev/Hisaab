@@ -59,7 +59,7 @@ def outstanding(db, doc, as_of=None):
         returned += db.scalar(query) or ZERO
     if doc.payload.get("cash_sale"):
         return ZERO
-    return max(ZERO, money(doc.total - allocated - returned))
+    return money(max(ZERO, doc.total - allocated - returned))
 
 
 def serialize_doc(db, doc, user):
@@ -75,7 +75,13 @@ def serialize_doc(db, doc, user):
             payload.pop("tax", None)
             payload["amount"] = "0.00"
     financial = user.role != "Warehouse"
-    return {"id": doc.id, "kind": doc.kind, "date": doc.date.isoformat(), "due_date": doc.due_date.isoformat() if doc.due_date else None,
+    links = {}
+    if doc.kind == "quotation":
+        invoice = converted_invoice(db, doc)
+        links["converted_to"] = {"id": invoice.id, "number": invoice.number, "status": invoice.status} if invoice else None
+        if financial:
+            links["advance_paid"] = str(money(sum((r.total for r in advances_for(db, doc)), ZERO)))
+    return {**links, "id": doc.id, "kind": doc.kind, "date": doc.date.isoformat(), "due_date": doc.due_date.isoformat() if doc.due_date else None,
             "contact_id": doc.contact_id, "contact_name": contact.name if contact else None,
             "warehouse_id": doc.warehouse_id, "reference_id": doc.reference_id, "number": doc.number,
             "status": doc.status, "total": str(money(doc.total)) if financial else "0.00",
@@ -164,6 +170,54 @@ def allocate(db, user, payment, allocations):
         db.flush()
 
 
+def converted_invoice(db, quotation, exclude=None):
+    """The posted or draft invoice made from this quotation, if any."""
+    query = select(m.Document).where(m.Document.tenant_id == quotation.tenant_id, m.Document.kind == "sale", m.Document.reference_id == quotation.id)
+    if exclude:
+        query = query.where(m.Document.id != exclude)
+    return db.scalars(query.order_by(m.Document.created_at)).first()
+
+
+def unallocated(db, receipt):
+    used = db.scalar(select(func.coalesce(func.sum(m.Allocation.amount), 0)).where(m.Allocation.tenant_id == receipt.tenant_id, m.Allocation.payment_id == receipt.id)) or ZERO
+    return money(receipt.total - used)
+
+
+def advances_for(db, quotation):
+    """Posted receipts taken as advances against a quotation."""
+    return list(db.scalars(select(m.Document).where(m.Document.tenant_id == quotation.tenant_id, m.Document.kind == "receipt", m.Document.status == "posted", m.Document.reference_id == quotation.id).order_by(m.Document.date, m.Document.created_at)))
+
+
+def apply_advances(db, user, doc):
+    """Settle an invoice from advances paid on its quotation, oldest first.
+
+    Runs when the invoice is posted (advances taken earlier) and when an advance is posted
+    against a quotation that has already become an invoice.
+    """
+    if doc.kind == "sale" and doc.reference_id:
+        invoice, receipts = doc, advances_for(db, owned(db, m.Document, doc.reference_id, doc.tenant_id))
+    elif doc.kind == "receipt" and doc.reference_id:
+        target = owned(db, m.Document, doc.reference_id, doc.tenant_id)
+        invoice = target if target.kind == "sale" else converted_invoice(db, target)
+        receipts = [doc]
+        # A payment made straight against an invoice with no explicit split goes to that invoice.
+        if target.kind == "sale" and db.scalar(select(func.count()).select_from(m.Allocation).where(m.Allocation.payment_id == doc.id)):
+            return
+    else:
+        return
+    if not invoice or invoice.status != "posted":
+        return
+    for receipt in receipts:
+        due, free = outstanding(db, invoice), unallocated(db, receipt)
+        amount = min(due, free)
+        if amount <= 0:
+            continue
+        on = max(receipt.date, invoice.date)
+        db.add(m.Allocation(tenant_id=doc.tenant_id, payment_id=receipt.id, document_id=invoice.id, amount=amount, allocated_on=on))
+        db.flush()
+        audit(db, user, "advance.applied", invoice.id, {"receipt": receipt.number, "amount": str(amount)})
+
+
 def post_document(db, user, doc_id, key, tax_enabled=False):
     tenant = tenant_lock(db, user.tenant_id)
     doc = owned(db, m.Document, doc_id, tenant.id)
@@ -193,6 +247,16 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
             raise HTTPException(409, "Backdated stock movements are not supported. Use the latest stock date or later.")
         tenant.last_stock_date = doc.date
     reference = owned(db, m.Document, doc.reference_id, tenant.id) if doc.reference_id else None
+    if doc.kind == "sale" and reference:
+        # An invoice converted from a quotation: same customer, and each quotation becomes one invoice.
+        if reference.kind != "quotation" or reference.contact_id != doc.contact_id:
+            raise HTTPException(422, "Convert only a quotation for the same customer")
+        if converted_invoice(db, reference, exclude=doc.id):
+            raise HTTPException(409, "This quotation has already been converted to an invoice")
+    if doc.kind == "receipt" and reference:
+        # An advance against a quotation, or a payment against an invoice.
+        if reference.kind not in {"quotation", "sale"} or reference.contact_id != doc.contact_id:
+            raise HTTPException(422, "Link a payment only to a quotation or invoice for the same customer")
     if doc.kind in {"sale_return", "purchase_return", "purchase_bill"}:
         expected = {"sale_return": "sale", "purchase_return": "goods_receipt", "purchase_bill": "goods_receipt"}[doc.kind]
         if not reference or reference.kind != expected or reference.status != "posted" or reference.contact_id != doc.contact_id:
@@ -379,6 +443,8 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
     if doc.kind in {"receipt", "payment"}:
         allocate(db, user, doc, data.allocations)
     doc.status = "posted"
+    db.flush()
+    apply_advances(db, user, doc)
     doc.posted_at = m.now()
     doc.version += 1
     db.add(m.Idempotency(tenant_id=tenant.id, key=key, operation=operation, result_id=doc.id))

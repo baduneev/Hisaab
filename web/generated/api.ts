@@ -1108,6 +1108,12 @@ export interface components {
             version: number;
             /** Job Status */
             job_status?: string | null;
+            /** Converted To */
+            converted_to?: {
+                [key: string]: unknown;
+            } | null;
+            /** Advance Paid */
+            advance_paid?: string | null;
             /** Delivery Date */
             delivery_date?: string | null;
             /** Created At */

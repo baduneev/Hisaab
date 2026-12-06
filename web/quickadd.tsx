@@ -24,14 +24,17 @@ export function ContactPicker({ value, onChange, contacts, customer, walkIn, lab
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const defaulted = useRef(false);
+  const current = useRef(value); current.current = value;
 
-  async function create(path: string, body?: unknown) {
+  async function create(path: string, body?: unknown, onlyIfEmpty = false) {
     setBusy(true); setError(null);
     try {
       const contact = await send<Contact>(path, body);
       cache.setQueryData<Contact[]>([me.tenant_id, '/contacts'], list => list && !list.some(c => c.id === contact.id) ? [...list, contact] : list);
       cache.invalidateQueries({ queryKey: [me.tenant_id, '/contacts'] });
-      onChange(contact.id); setAdding(false); setName(''); setPhone(''); setEmail('');
+      // The walk-in default loads in the background; never replace a customer picked meanwhile.
+      if (!onlyIfEmpty || !current.current) onChange(contact.id);
+      setAdding(false); setName(''); setPhone(''); setEmail('');
     } catch (failure) { setError(failure); } finally { setBusy(false); }
   }
   const addNamed = () => {
@@ -39,7 +42,7 @@ export function ContactPicker({ value, onChange, contacts, customer, walkIn, lab
     if (name.trim().length >= 2) create('/contacts', { name: name.trim(), phone: phone.trim(), email: email.trim(), kind: customer ? 'customer' : 'supplier', credit_days: customer ? 0 : 30 }); };
 
   // New sales start on the walk-in customer, so a quick counter sale needs no customer step at all.
-  useEffect(() => { if (walkIn && !value && !defaulted.current) { defaulted.current = true; create('/contacts/walk-in'); } }, [walkIn, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (walkIn && !value && !defaulted.current) { defaulted.current = true; const known = contacts.find(c => c.name === WALK_IN); if (known) onChange(known.id); else create('/contacts/walk-in', undefined, true); } }, [walkIn, value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hasWalkIn = contacts.some(c => c.name === WALK_IN);
   return <div className="contact-picker">
@@ -103,11 +106,11 @@ export function QuickProduct({ onCreated, onCancel, priced, warehouseId, initial
   }
   return <div className="quick-add quick-product" role="group" aria-label="New product">
     <Field label={t('Product name', 'वस्तुको नाम')} value={name} autoFocus minLength={2} maxLength={180} autoComplete="off" onChange={e => setName(e.target.value)} onKeyDown={enterTo(add)}/>
-    {priced && <Field label={t('Selling price (Rs.)', 'बिक्री मूल्य (रु.)')} type="number" min="0" step="0.01" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} onKeyDown={enterTo(add)}/>}
+    {priced && <Field label={t('Selling price (Rs.)', 'बिक्री मूल्य (रु.)')} type="number" min="0" step="any" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} onKeyDown={enterTo(add)}/>}
     <Field label={t('Unit', 'एकाइ')} value={unit} maxLength={30} onChange={e => setUnit(e.target.value)} onKeyDown={enterTo(add)}/>
     <label className="check-row quick-service"><input type="checkbox" checked={service} onChange={e => { setService(e.target.checked); if (e.target.checked && unit === 'piece') setUnit('job'); if (!e.target.checked && unit === 'job') setUnit('piece'); }}/><span><strong>{t('Service or made-to-order', 'सेवा वा अर्डर अनुसार')}</strong> {t('No stock is kept; set the price on each invoice (printing jobs, design, delivery).', 'मौज्दात राखिँदैन; हरेक बीजकमा मूल्य राख्नुहोस्।')}</span></label>
     {!service && <>    <Field label={t('Stock on hand', 'हातमा रहेको मौज्दात')} type="number" min="0" step="any" inputMode="decimal" value={stock} placeholder="0" onChange={e => setStock(e.target.value)} onKeyDown={enterTo(add)}/>
-    <Field label={t('Cost price (Rs.)', 'लागत मूल्य (रु.)')} type="number" min="0" step="0.01" inputMode="decimal" value={cost} disabled={!(Number(stock) > 0)} required={Number(stock) > 0} onChange={e => setCost(e.target.value)} onKeyDown={enterTo(add)}/>
+    <Field label={t('Cost price (Rs.)', 'लागत मूल्य (रु.)')} type="number" min="0" step="any" inputMode="decimal" value={cost} disabled={!(Number(stock) > 0)} required={Number(stock) > 0} onChange={e => setCost(e.target.value)} onKeyDown={enterTo(add)}/>
     <p className="quick-add-note">{t('Stock on hand is recorded as opening stock so this sale can be posted. Leave it at 0 if you will receive the stock through a purchase.', 'हातमा रहेको मौज्दात सुरुको मौज्दातको रूपमा राखिन्छ।')}</p></>}
     <div className="quick-add-actions">
       <Button type="button" busy={busy} disabled={name.trim().length < 2} onClick={add}><Plus size={15}/>{t('Add product', 'वस्तु थप्नुहोस्')}</Button>

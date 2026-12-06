@@ -2674,6 +2674,29 @@
             ],
             "title": "Job Status"
           },
+          "converted_to": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Converted To"
+          },
+          "advance_paid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Paid"
+          },
           "delivery_date": {
             "anyOf": [
               {

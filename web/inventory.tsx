@@ -45,9 +45,9 @@ function StockForm({ row, onClose }: { row: StockLine; onClose: () => void }) {
         </div>}
         <div className="form-grid">
           <Select label={t('Warehouse', 'गोदाम')} value={wid} onChange={e => setWarehouseId(e.target.value)} required>{warehouses.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
-          <Field label={`${t('Quantity', 'परिमाण')} (${row.unit})`} name="quantity" type="number" min="0.0001" step="0.0001" required autoFocus inputMode="decimal"
+          <Field label={`${t('Quantity', 'परिमाण')} (${row.unit})`} name="quantity" type="number" min="0.0001" step="any" required autoFocus inputMode="decimal"
             max={reason === 'count' && direction === 'decrease' && row.warehouse_id === wid ? row.quantity : undefined}/>
-          {needsCost && <Field label={t('Cost per unit (NPR)', 'प्रति एकाइ लागत (रु.)')} name="cost" type="number" min="0.01" step="0.01" required inputMode="decimal" defaultValue={Number(row.average_cost) > 0 ? row.average_cost : ''} hint={t('What you paid for one unit. Used to value stock and work out profit.', 'एक एकाइको खरिद मूल्य। मौज्दात र नाफा हिसाबका लागि।')}/>}
+          {needsCost && <Field label={t('Cost per unit (NPR)', 'प्रति एकाइ लागत (रु.)')} name="cost" type="number" min="0.01" step="any" required inputMode="decimal" defaultValue={Number(row.average_cost) > 0 ? row.average_cost : ''} hint={t('What you paid for one unit. Used to value stock and work out profit.', 'एक एकाइको खरिद मूल्य। मौज्दात र नाफा हिसाबका लागि।')}/>}
         </div>
         <ErrorNotice error={save.error}/>
         <div className="form-actions"><button className="button quiet" type="button" onClick={onClose}>{t('Cancel', 'रद्द')}</button><Button type="submit" busy={save.isPending}>{reason === 'count' && direction === 'decrease' ? t('Remove stock', 'मौज्दात घटाउनुहोस्') : t('Add stock', 'मौज्दात थप्नुहोस्')}</Button></div>
@@ -68,10 +68,10 @@ function ProductForm({onClose, product}:{onClose:()=>void; product?:EditableProd
       <Field label="SKU" name="sku" required maxLength={60} defaultValue={product?.sku} hint={t('A short unique code used to search.','खोज्न प्रयोग हुने छोटो कोड।')}/>
       <Field label={t('Category','समूह')} name="category" defaultValue={product?.category||'General'} required maxLength={80}/>
       <Field label={t('Base unit','आधार एकाइ')} name="unit" defaultValue={product?.unit||(service?'job':'piece')} required maxLength={30}/>
-      <Field label={service?t('Usual price (NPR)','सामान्य मूल्य (रु.)'):t('Sale price (NPR)','बिक्री मूल्य (रु.)')} name="sale_price" type="number" min="0" step="0.01" defaultValue={product?.sale_price??'0'} required hint={service?t('Filled in on invoices; change it there for each job.','बीजकमा आफैं भरिन्छ; हरेक कामका लागि बदल्न सकिन्छ।'):undefined}/>
+      <Field label={service?t('Usual price (NPR)','सामान्य मूल्य (रु.)'):t('Sale price (NPR)','बिक्री मूल्य (रु.)')} name="sale_price" type="number" min="0" step="any" defaultValue={product?.sale_price??'0'} required hint={service?t('Filled in on invoices; change it there for each job.','बीजकमा आफैं भरिन्छ; हरेक कामका लागि बदल्न सकिन्छ।'):undefined}/>
       {!service&&<><Field label={t('Pack unit','प्याक एकाइ')} name="pack_unit" defaultValue={product?.pack_unit||'carton'} required maxLength={30}/>
-      <Field label={t('Base units per pack','एक प्याकमा आधार एकाइ')} name="pack_size" type="number" min="0.0001" step="0.0001" defaultValue={product?.pack_size??'1'} required/>
-      <Field label={t('Reorder level','न्यूनतम मौज्दात')} name="reorder_level" type="number" min="0" step="0.0001" defaultValue={product?.reorder_level??'0'} required hint={t('You are alerted when stock falls to this level.','मौज्दात यति पुग्दा सूचना आउँछ।')}/></>}
+      <Field label={t('Base units per pack','एक प्याकमा आधार एकाइ')} name="pack_size" type="number" min="0.0001" step="any" defaultValue={product?.pack_size??'1'} required/>
+      <Field label={t('Reorder level','न्यूनतम मौज्दात')} name="reorder_level" type="number" min="0" step="any" defaultValue={product?.reorder_level??'0'} required hint={t('You are alerted when stock falls to this level.','मौज्दात यति पुग्दा सूचना आउँछ।')}/></>}
     </div>
     <ErrorNotice error={mutation.error}/>
     <div className="form-actions"><button className="button quiet" type="button" onClick={onClose}>{t('Cancel','रद्द')}</button><Button type="submit" busy={mutation.isPending}>{editing?t('Save changes','परिवर्तन राख्नुहोस्'):t('Save product','वस्तु राख्नुहोस्')}</Button></div>

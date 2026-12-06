@@ -269,4 +269,6 @@ function App() {
   return <AppProvider me={session.data}><BackupProvider><Boundary><Shell/></Boundary></BackupProvider></AppProvider>;
 }
 
+// Scrolling the page over a focused number field must not change an amount or quantity.
+document.addEventListener('wheel', () => { const el = document.activeElement; if (el instanceof HTMLInputElement && el.type === 'number') el.blur(); }, { passive: true });
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><BrowserRouter><App/></BrowserRouter></QueryClientProvider>);

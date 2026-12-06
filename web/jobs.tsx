@@ -57,6 +57,8 @@ export function JobPanel({ doc }: { doc: JobDoc }) {
     onSuccess: () => refreshCompany(cache, me.tenant_id),
   });
   if (!['sale', 'quotation'].includes(doc.kind)) return null;
+  // Once a quotation becomes an invoice, the job is tracked on the invoice.
+  if (doc.kind === 'quotation' && (doc as JobDoc & { converted_to?: unknown }).converted_to && !doc.job_status) return null;
   const canEdit = me.role !== 'Viewer';
   const status = (doc.job_status || null) as Stage | null;
   const at = status ? STAGES.indexOf(status as typeof STAGES[number]) : -1;
@@ -92,6 +94,8 @@ export function JobPanel({ doc }: { doc: JobDoc }) {
 export default function JobsPage() {
   const { t, me } = useApp(); const cache = useQueryClient();
   const query = useData<JobDoc[]>('/documents?kind=sale,quotation&limit=1000');
+  const products = useData<{ id: string; name: string }[]>('/products');
+  const nameOf = (l: { name?: string; product_id?: string }) => l.name || products.data?.find(p => p.id === l.product_id)?.name || t('Item', 'वस्तु');
   const [showDone, setShowDone] = useState(false);
   const move = useMutation({
     mutationFn: ({ doc, status }: { doc: JobDoc; status: Stage }) => api<Doc>(`/documents/${doc.id}/job`, { method: 'PUT', body: JSON.stringify({ status, delivery_date: doc.delivery_date || null }) }),
@@ -113,7 +117,7 @@ export default function JobsPage() {
           <h2>{t(...stageLabel[stage])} <span className="job-count">{list.length}</span></h2>
           {list.map(j => { const due = stage !== 'delivered' ? dueText(t, j.delivery_date, me.today) : null; return <article key={j.id} className="job-card">
             <Link to={`/documents/${j.id}`} className="job-title"><strong>{j.contact_name || t('Walk-in customer', 'पैदल ग्राहक')}</strong><span>{j.number || t('Draft', 'मस्यौदा')}</span></Link>
-            <p className="job-items">{(j.payload.lines as { name: string; description?: string; quantity: string }[] | undefined || []).slice(0, 2).map(l => `${l.name}${l.description ? ` (${l.description})` : ''}`).join(', ')}</p>
+            <p className="job-items">{(j.payload.lines as { name?: string; product_id?: string; description?: string; quantity: string }[] | undefined || []).slice(0, 2).map(l => `${nameOf(l)}${l.description ? ` (${l.description})` : ''}`).join(', ')}</p>
             <div className="job-meta">{due ? <span className={`job-due ${due.late ? 'late' : ''}`}>{due.text}</span> : <span className="muted">{j.delivery_date ? j.delivery_date : t('No delivery date', 'मिति छैन')}</span>}<span>{npr(j.total)}{Number(j.outstanding) > 0 && <small> · {t('due', 'बाँकी')} {npr(j.outstanding)}</small>}</span></div>
             {next && me.role !== 'Viewer' && <button type="button" className="button quiet job-next" disabled={move.isPending} onClick={() => move.mutate({ doc: j, status: next })}>{t('Move to', 'सार्नुहोस्:')} {t(...stageLabel[next])}<ChevronRight size={15}/></button>}
           </article>; })}
@@ -122,4 +126,35 @@ export default function JobsPage() {
       })}</div>;
     }}</QueryState>
   </>;
+}
+
+type QuoteDoc = Omit<Doc, "advance_paid" | "converted_to"> & { advance_paid?: string | null; converted_to?: { id: string; number: string | null; status: string } | null };
+
+/** On a quotation: turn it into an invoice and take advance payments. On an invoice: show the quotation it came from. */
+export function QuoteLinks({ doc: raw }: { doc: Doc }) {
+  const doc = raw as unknown as QuoteDoc;
+  const { t, me } = useApp();
+  const source = useData<Doc>(`/documents/${doc.reference_id}`, doc.kind === 'sale' && !!doc.reference_id);
+  if (doc.kind === 'sale') {
+    if (!source.data || source.data.kind !== 'quotation') return null;
+    return <p className="quote-origin">{t('Made from quotation', 'मूल्य प्रस्तावबाट बनेको')} <Link to={`/documents/${source.data.id}`}>{source.data.number || t('Draft', 'मस्यौदा')}</Link></p>;
+  }
+  if (doc.kind !== 'quotation') return null;
+  const canSell = ['Owner', 'Accountant', 'Sales'].includes(me.role);
+  const advance = Number(doc.advance_paid || 0);
+  const invoice = doc.converted_to;
+  return <section className="panel quote-panel">
+    <div className="quote-facts">
+      <div><span>{t('Quoted', 'प्रस्तावित')}</span><strong>{npr(doc.total)}</strong></div>
+      <div><span>{t('Advance received', 'अग्रिम प्राप्त')}</span><strong>{npr(advance)}</strong></div>
+      <div><span>{t('Still to collect', 'उठाउन बाँकी')}</span><strong>{npr(Math.max(0, Number(doc.total) - advance))}</strong></div>
+    </div>
+    {invoice
+      ? <p className="quote-done">{t('Converted to invoice', 'बीजकमा बदलियो')} <Link to={`/documents/${invoice.id}`}>{invoice.number || t('Draft invoice', 'मस्यौदा बीजक')}</Link>{invoice.status === 'draft' && <> · {t('post it to apply the advance', 'अग्रिम मिलाउन पोस्ट गर्नुहोस्')}</>}</p>
+      : canSell && <div className="quote-actions">
+        <Link className="button" to={`/new/sale?quote=${doc.id}`}>{t('Convert to invoice', 'बीजकमा बदल्नुहोस्')}</Link>
+        <Link className="button quiet" to={`/new/receipt?advance=${doc.id}`}>{t('Record advance payment', 'अग्रिम भुक्तानी लिनुहोस्')}</Link>
+      </div>}
+    {invoice && canSell && <div className="quote-actions"><Link className="button quiet" to={`/new/receipt?advance=${doc.id}`}>{t('Record another payment', 'अर्को भुक्तानी लिनुहोस्')}</Link></div>}
+  </section>;
 }

@@ -1100,3 +1100,14 @@ td.row-actions .icon-button:hover { background: var(--color-mint); }
 .check-row { flex-direction: row; align-items: center; }
 .check-row input { margin-top: 0; }
 @media (max-width:640px){ td:has(> .line-detail){ min-width: 170px; } }
+
+/* Quotation: conversion and advances */
+.quote-panel { padding: var(--space-panel, 24px); display: grid; gap: var(--space-md); }
+.quote-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-md); }
+.quote-facts span { display: block; color: var(--color-muted); font-size: .8125rem; }
+.quote-facts strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.quote-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.quote-done, .quote-origin { margin: 0; }
+.quote-origin { margin-bottom: var(--space-md); color: var(--color-muted); }
+.quote-done a, .quote-origin a { color: var(--color-ink); font-weight: 600; }
+@media (max-width: 640px) { .quote-facts { grid-template-columns: 1fr; gap: 10px; } }
