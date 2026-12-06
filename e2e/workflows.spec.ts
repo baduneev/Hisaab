@@ -41,7 +41,7 @@ test('bilingual navigation and mobile layout remain usable', async ({ page }) =>
 test('invoice draft survives a reload and posts once', async ({ page }) => {
   await page.getByRole('link', { name: 'Sales', exact: true }).click();
   await page.getByRole('link', { name: 'New invoice', exact: true }).click();
-  await page.getByLabel('Customer or supplier').selectOption({ label: 'Pokhara Mart' });
+  await page.getByLabel('Customer', { exact: true }).selectOption({ label: 'Pokhara Mart' });
   await page.getByLabel('Product 1', { exact: true }).selectOption({ label: 'Basmati rice · 25 kg bag' });
   await page.getByLabel('Quantity 1').fill('1');
   await page.getByLabel('Notes').fill('Browser verified draft');
@@ -93,7 +93,7 @@ test('capture desktop and mobile with no application crashes', async ({ page }, 
 
 test('restored invoice waits for warehouse choices before it can be saved',async({page})=>{
   await page.goto('/new/sale');
-  await page.getByLabel('Customer or supplier').selectOption({label:'Pokhara Mart'});
+  await page.getByLabel('Customer', { exact: true }).selectOption({label:'Pokhara Mart'});
   await page.getByLabel('Product 1',{exact:true}).selectOption({label:'Basmati rice · 25 kg bag'});
   await page.getByLabel('Notes').fill('Slow warehouse restoration');
   await page.route('**/api/v1/warehouses',async route=>{await new Promise(resolve=>setTimeout(resolve,2000));await route.continue();});
