@@ -17,7 +17,7 @@ from sqlalchemy import delete, select, text, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import settings
-from . import models as m, schemas as s, accounting as a, reports, insights, imports
+from . import models as m, schemas as s, accounting as a, reports, insights, imports, workbook
 from .ratelimit import FailureLimiter
 from .calendar import calendar_info, calendar_range, today
 from .security import password_hash, verify_password, authenticated, new_session, require, OPERATIONS, FINANCE, READ_COSTS, can_read_document
@@ -566,6 +566,15 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             for value in values:
                 writer.writerow({k: ("'" + str(v)) if str(v).startswith(("=", "+", "-", "@", "\t", "\r")) else v for k, v in value.items()})
         return Response(content.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
+
+    @app.get("/api/v1/exports/workbook", response_class=Response, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}}}})
+    def export_workbook(db: DB, user: USER):
+        """Every record and the main reports as one Excel file, for the company's own backups."""
+        require(user, FINANCE)
+        content = workbook.build(db, user.tenant_id, user.name)
+        a.audit(db, user, "export.workbook", user.tenant_id, {"bytes": len(content)})
+        return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="hisaab-backup-{today().isoformat()}.xlsx"'})
 
     @app.get("/api/v1/calendar")
     def calendar(db: DB, user: USER, date: str = "", calendar: str = "ad"):
