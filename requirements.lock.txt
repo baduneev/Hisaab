@@ -9,6 +9,7 @@ click==8.5.1
 colorama==0.4.6
 coverage==7.17.5
 cryptography==46.0.7
+et-xmlfile==2.0.0
 fastapi==0.165.0
 greenlet==3.5.6
 h11==0.16.0
@@ -20,6 +21,7 @@ iniconfig==2.3.1
 Mako==1.4.3
 MarkupSafe==3.0.4
 nepali-datetime==1.0.8.5
+openpyxl==3.1.5
 opentelemetry-api==1.45.2
 packaging==26.3
 pillow==13.0.0
