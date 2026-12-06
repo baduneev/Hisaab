@@ -79,6 +79,11 @@ Keep local settings and secrets in `.env`, which Git ignores. Use server-side se
 | `ENCRYPTION_KEY` | Fernet key required by backup creation and restoration; see the backup instructions below. |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | Optional HTTPS OpenAI-compatible provider URL, server-side credential, and model identifier. Leave blank to use deterministic insights. |
 | `AI_DAILY_LIMIT` | Maximum AI requests per tenant per day; defaults to 25. |
+| `APP_URL` | The address people open in their browser, for example `https://books.example.com`. Password reset links point here. |
+| `MAIL_BACKEND` | `console` (default) writes reset emails to the API log instead of sending them; use it only for development. `resend` sends them through Resend. `smtp` sends through any other provider's SMTP relay (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, STARTTLS on 587). The API refuses to start if the chosen backend is missing its settings. |
+| `RESEND_API_KEY` | Resend API key, created with **Sending access** only (it starts with `re_`). Keep it in `.env` or your host's secret store, never in frontend code. |
+| `MAIL_FROM` | Sender, for example `Hisaab <no-reply@mail.example.com>`. The domain must be verified in Resend: add the DNS records Resend shows (SPF and DKIM), plus a DMARC record, so reset emails reach inboxes rather than spam. |
+| `PASSWORD_RESET_MINUTES` | How long a reset link works; defaults to 30. |
 | `FORWARDED_ALLOW_IPS` | Addresses allowed to set `X-Forwarded-For` and `X-Forwarded-Proto`. Compose trusts private ranges, which is safe because the API port is published on loopback only: requests arrive from the host's reverse proxy through Docker's gateway. The API then sees each visitor's real address (sign-in limits) and `https` (same-origin check, HSTS). If you publish the port more widely, set this to the proxy's exact address. |
 | `TAX_BILLING_ENABLED` | Must remain `false`; live tax billing is not implemented. Compose enforces `false`. |
 
@@ -113,6 +118,7 @@ The Owner then signs in and adds staff accounts from Settings.
 
 - Company registration, hashed passwords, expiring HttpOnly sessions, five server-enforced roles, multiple branches/warehouses, fiscal-period locks, and append-only audit history.
 - Team management for Owners: change roles, deactivate and reactivate accounts, and set temporary passwords. Deactivation and password resets end that person's sessions on every device; any user can change their own password under Settings → My account, which signs out their other devices. A company always keeps an active Owner, and Owners cannot change their own access.
+- Password reset by email: "Forgot password?" on the sign-in page emails a one-time link that works for 30 minutes. The answer is the same whether or not the address has an account, only a hash of the link's token is stored, a newer link replaces an older one, and requests are rate-limited per address and per email. Saving the new password ends every session and emails a confirmation. Staff who can't reach their inbox can still ask an Owner to set a temporary password.
 - Customer/supplier records, PAN validation, credit terms, invoice history, running statements, aging, partial payments, invoice allocations, and unallocated advances.
 - Quotations, sales, cash sales, discounts, purchase orders, goods receipts, supplier bills, original-document-linked returns, expenses, balanced journals, and exact manual journal reversals.
 - Perpetual inventory, decimal quantities, pack conversion, moving weighted-average cost, original sale-cost restoration on returns, stock transfers, adjustments, and opening stock.

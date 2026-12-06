@@ -25,6 +25,18 @@ class Login(Input):
     password: str = Field(max_length=128)
 
 
+class ResetRequest(Input):
+    email: str = Field(max_length=254)
+
+
+class ResetToken(Input):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class ResetConfirm(ResetToken):
+    password: str = Field(min_length=12, max_length=128)
+
+
 class UserIn(Input):
     name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")

@@ -39,6 +39,15 @@ services:
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
       AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-25}
+      APP_URL: ${APP_URL:-http://127.0.0.1:8008}
+      MAIL_BACKEND: ${MAIL_BACKEND:-console}
+      MAIL_FROM: ${MAIL_FROM:-Hisaab <no-reply@localhost>}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      PASSWORD_RESET_MINUTES: ${PASSWORD_RESET_MINUTES:-30}
       # Who may set X-Forwarded-For/-Proto. The API port is published on 127.0.0.1 only,
       # so connections reach it from the host's reverse proxy through Docker's private
       # gateway. Trusting private ranges lets the API see the real client address (for
