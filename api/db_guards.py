@@ -12,6 +12,12 @@ def install_guards(connection):
           IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
           RETURN NEW;
         END IF;
+        -- Job tracking (status, delivery date) is operational, not accounting: it may change on a
+        -- posted record as long as every other column is exactly as posted.
+        IF TG_TABLE_NAME = 'documents' AND TG_OP = 'UPDATE'
+           AND (to_jsonb(NEW) - 'job_status' - 'delivery_date') = (to_jsonb(OLD) - 'job_status' - 'delivery_date') THEN
+          RETURN NEW;
+        END IF;
         RAISE EXCEPTION 'Posted accounting records and audit history are immutable';
       END; $$ LANGUAGE plpgsql;
     """))
