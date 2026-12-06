@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .config import settings
 from . import models as m, schemas as s, accounting as a, reports, insights, imports
-from .calendar import calendar_info, today
+from .calendar import calendar_info, calendar_range, today
 from .security import password_hash, verify_password, authenticated, new_session, require, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
 from .admin import create_company, CompanyExists
@@ -481,6 +481,10 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.get("/api/v1/calendar")
     def calendar(db: DB, user: USER, date: str = "", calendar: str = "ad"):
         return calendar_info(date or str(today()), calendar)
+
+    @app.get("/api/v1/calendar/range")
+    def calendar_days(user: USER, start: str, end: str):
+        return calendar_range(start, end)
 
     @app.post("/api/v1/periods/lock")
     def lock_period(data: s.LockIn, db: DB, user: USER):

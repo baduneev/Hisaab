@@ -7,6 +7,10 @@
     <meta name="description" content="Hisaab: accounting, stock, and clear business insights for Nepal wholesalers." />
     <title>Hisaab — Your business, in balance</title>
     <link rel="icon" type="image/svg+xml" href="/hisaab.svg" />
+      <script>
+      // Set the theme before first paint so dark mode doesn't flash white.
+      try { var saved = localStorage.getItem('hisaab.theme'); document.documentElement.dataset.theme = saved === 'dark' || saved === 'light' ? saved : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) {}
+    </script>
   </head>
   <body>
     <noscript>Hisaab requires JavaScript to securely load your business records.</noscript>
