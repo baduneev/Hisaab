@@ -51,7 +51,7 @@ test('sales receipt posts and links to its internal PDF', async ({page}) => {
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();
   await page.goto('/new/receipt');
-  await page.getByLabel('Customer or supplier').selectOption({label:'Pokhara Mart'});
+  await page.getByLabel('Customer', { exact: true }).selectOption({label:'Pokhara Mart'});
   await page.getByLabel('Amount (NPR)',{exact:true}).fill('125');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByRole('button',{name:'Post transaction',exact:true}).click();
