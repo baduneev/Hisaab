@@ -27,6 +27,7 @@ import secrets as _secrets
 from .calendar import calendar_info, calendar_range, today
 from .security import password_hash, verify_password, authenticated, new_session, require, OPERATIONS, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
+from . import scope as sc
 from .admin import create_company, CompanyExists
 from .mailer import send_email, check_mail_settings
 
@@ -127,6 +128,12 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     FIN = Annotated[m.User, Depends(finance)]
 
+    def warehouse_param(user: USER, db: DB, warehouse: str = ""):
+        """?warehouse=<id> narrows a screen to one warehouse; staff are always held to their own."""
+        return sc.scope(user, warehouse, db)
+
+    WAREHOUSE = Annotated[str | None, Depends(warehouse_param)]
+
     # Only failures count, so a busy office sharing one address is never locked out by
     # its own successful sign-ins. Behind the proxy, request.client is the real client
     # address (uvicorn applies X-Forwarded-For from FORWARDED_ALLOW_IPS peers).
@@ -175,7 +182,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         permitted = OPERATIONS[user.role]
         kinds = [kind for kind in get_args(s.Kind) if permitted is None or kind in permitted]
-        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo, "advanced_accounting": company.advanced_accounting}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
+        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo, "advanced_accounting": company.advanced_accounting}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today())), "warehouse_id": user.warehouse_id, "warehouses": sc.warehouse_list(db, user.tenant_id)}
 
     @app.get("/api/v1/health")
     def health(db: DB):
@@ -325,7 +332,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.get("/api/v1/users")
     def users(db: DB, user: USER):
         require(user, {"Owner"})
-        return [{"id": x.id, "name": x.name, "email": x.email, "role": x.role, "active": x.active} for x in db.scalars(select(m.User).where(m.User.tenant_id == user.tenant_id))]
+        return [{"id": x.id, "name": x.name, "email": x.email, "role": x.role, "active": x.active, "warehouse_id": x.warehouse_id} for x in db.scalars(select(m.User).where(m.User.tenant_id == user.tenant_id))]
 
     @app.post("/api/v1/users", status_code=201)
     def add_user(data: s.UserIn, db: DB, user: USER):
@@ -366,13 +373,16 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             member.active = data.active
             if not data.active:
                 end_sessions(db, member.id)
+        if "warehouse_id" in data.model_fields_set and data.warehouse_id != member.warehouse_id:
+            changes["warehouse_id"] = [member.warehouse_id, sc.assignable(db, user.tenant_id, data.warehouse_id)]
+            member.warehouse_id = data.warehouse_id
         if changes:
             db.flush()
             owners = db.scalar(select(func.count()).select_from(m.User).where(m.User.tenant_id == user.tenant_id, m.User.role == "Owner", m.User.active == True))
             if not owners:
                 raise HTTPException(409, "The company needs at least one active Owner")
             a.audit(db, user, "user.updated", member.id, changes)
-        return {"id": member.id, "name": member.name, "email": member.email, "role": member.role, "active": member.active}
+        return {"id": member.id, "name": member.name, "email": member.email, "role": member.role, "active": member.active, "warehouse_id": member.warehouse_id}
 
     @app.post("/api/v1/users/{user_id}/password")
     def reset_password(user_id: str, data: s.PasswordReset, db: DB, user: USER):
@@ -437,12 +447,13 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return {"id": row.id, "name": row.name, "kind": row.kind, "pan": row.pan, "phone": row.phone, "email": row.email, "address": row.address, "credit_days": row.credit_days}
 
     @app.get("/api/v1/contacts/{contact_id}/statement")
-    def statement(contact_id: str, db: DB, user: USER):
+    def statement(contact_id: str, db: DB, user: USER, warehouse: WAREHOUSE):
         require(user, READ_COSTS | {"Sales"})
         contact = a.owned(db, m.Contact, contact_id, user.tenant_id)
         if user.role == "Sales" and contact.kind != "customer":
             raise HTTPException(403, "Supplier statements are restricted")
-        docs = db.scalars(select(m.Document).where(m.Document.tenant_id == user.tenant_id, m.Document.contact_id == contact.id).order_by(m.Document.date.desc(), m.Document.created_at.desc())).all()
+        doc_query = select(m.Document).where(m.Document.tenant_id == user.tenant_id, m.Document.contact_id == contact.id)
+        docs = db.scalars((doc_query.where(sc.document_filter(warehouse)) if warehouse else doc_query).order_by(m.Document.date.desc(), m.Document.created_at.desc())).all()
         # Money received or paid that isn't yet set against an invoice. Refunds and reversed payments don't count.
         payments = [doc for doc in docs if doc.status == "posted" and doc.kind in {"receipt", "payment"} and not doc.payload.get("refund")]
         unallocated = a.ZERO
@@ -452,7 +463,10 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             reversed_ids = set(db.scalars(a.reversal_query(user.tenant_id).where(m.Document.reference_id.in_(ids))))
             unallocated = sum((doc.total - Decimal(str(used.get(doc.id, 0))) for doc in payments if doc.id not in reversed_ids), a.ZERO)
         running, history = a.ZERO, []
-        rows = db.execute(select(m.LedgerLine, m.Journal).join(m.Journal, m.LedgerLine.journal_id == m.Journal.id).where(m.LedgerLine.tenant_id == user.tenant_id, m.LedgerLine.contact_id == contact.id).order_by(m.Journal.date, m.Journal.id)).all()
+        line_query = select(m.LedgerLine, m.Journal).join(m.Journal, m.LedgerLine.journal_id == m.Journal.id).where(m.LedgerLine.tenant_id == user.tenant_id, m.LedgerLine.contact_id == contact.id)
+        if warehouse:
+            line_query = line_query.where(m.LedgerLine.warehouse_id == warehouse)
+        rows = db.execute(line_query.order_by(m.Journal.date, m.Journal.id)).all()
         for line, journal in rows:
             running += (line.credit - line.debit) if line.account == "2000" else (line.debit - line.credit)
             history.append({"date": str(journal.date), "description": journal.description, "debit": str(line.debit), "credit": str(line.credit), "balance": str(a.money(running)), "document_id": journal.document_id})
@@ -511,8 +525,9 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return {"id": row.id, **data.model_dump()}
 
     @app.get("/api/v1/stock")
-    def stock(db: DB, user: USER):
-        rows = db.execute(select(m.Stock, m.Product, m.Warehouse).join(m.Product, m.Stock.product_id == m.Product.id).join(m.Warehouse, m.Stock.warehouse_id == m.Warehouse.id).where(m.Stock.tenant_id == user.tenant_id, m.Product.tenant_id == user.tenant_id, m.Warehouse.tenant_id == user.tenant_id)).all()
+    def stock(db: DB, user: USER, warehouse: WAREHOUSE):
+        query = select(m.Stock, m.Product, m.Warehouse).join(m.Product, m.Stock.product_id == m.Product.id).join(m.Warehouse, m.Stock.warehouse_id == m.Warehouse.id).where(m.Stock.tenant_id == user.tenant_id, m.Product.tenant_id == user.tenant_id, m.Warehouse.tenant_id == user.tenant_id)
+        rows = db.execute(query.where(m.Stock.warehouse_id == warehouse) if warehouse else query).all()
         result = []
         for st, product, warehouse in rows:
             value = {"id": st.id, "product_id": product.id, "name": product.name, "sku": product.sku, "category": product.category, "unit": product.unit, "warehouse_id": warehouse.id, "warehouse": warehouse.name, "branch": warehouse.branch, "quantity": str(st.quantity), "reorder_level": str(product.reorder_level), "low_stock": st.quantity <= product.reorder_level and product.reorder_level > 0, "sale_price": str(product.sale_price)}
@@ -522,16 +537,20 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return result
 
     @app.get("/api/v1/stock/movements")
-    def stock_movements(db: DB, user: USER, product_id: str | None = None):
+    def stock_movements(db: DB, user: USER, warehouse: WAREHOUSE, product_id: str | None = None):
         query = select(m.StockMovement).where(m.StockMovement.tenant_id == user.tenant_id)
+        if warehouse:
+            query = query.where(m.StockMovement.warehouse_id == warehouse)
         if product_id:
             a.owned(db, m.Product, product_id, user.tenant_id)
             query = query.where(m.StockMovement.product_id == product_id)
         return [{"id": x.id, "document_id": x.document_id, "product_id": x.product_id, "warehouse_id": x.warehouse_id, "date": str(x.date), "quantity": str(x.quantity), **({"value": str(x.value)} if user.role in READ_COSTS else {})} for x in db.scalars(query.order_by(m.StockMovement.date.desc()).limit(1000))]
 
     @app.get("/api/v1/documents", response_model=list[s.DocumentOut])
-    def documents(db: DB, user: USER, kind: str | None = None, contact_id: str | None = None, limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0)):
+    def documents(db: DB, user: USER, warehouse: WAREHOUSE, kind: str | None = None, contact_id: str | None = None, limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0)):
         query = select(m.Document).where(m.Document.tenant_id == user.tenant_id)
+        if warehouse:
+            query = query.where(sc.document_filter(warehouse))
         if kind:
             query = query.where(m.Document.kind.in_(kind.split(",")))
         if contact_id:
@@ -541,16 +560,17 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     @app.post("/api/v1/documents", status_code=201, response_model=s.DocumentOut)
     def add_document(data: s.DocumentIn, db: DB, user: USER):
+        sc.check_input(db, user, data)
         return a.serialize_doc(db, a.create_document(db, user, data, settings.tax_billing_enabled), user)
 
     @app.get("/api/v1/documents/{doc_id}", response_model=s.DocumentOut)
     def document(doc_id: str, db: DB, user: USER):
-        return a.serialize_doc(db, a.owned(db, m.Document, doc_id, user.tenant_id), user)
+        return a.serialize_doc(db, sc.readable(db, user, doc_id), user)
 
     @app.patch("/api/v1/documents/{doc_id}", response_model=s.DocumentOut)
     def edit_document(doc_id: str, data: dict, db: DB, user: USER, if_match: str = Header(default="")):
         a.tenant_lock(db, user.tenant_id)
-        doc = a.owned(db, m.Document, doc_id, user.tenant_id)
+        doc = sc.workable(db, user, doc_id)
         a.allow_document(user, doc.kind)
         if doc.status != "draft":
             raise HTTPException(409, "Posted records cannot be edited. Create a linked correction.")
@@ -562,6 +582,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             value = s.DocumentIn.model_validate({**doc.payload, **data})
         except Exception as exc:
             raise HTTPException(422, "Draft changes are invalid") from exc
+        sc.check_input(db, user, value)
         a.validate_refs(db, user, value)
         a.check_vat(db.get(m.Tenant, user.tenant_id), value, settings.tax_billing_enabled)
         for key in ["date", "due_date", "contact_id", "warehouse_id", "reference_id"]:
@@ -573,14 +594,22 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     @app.post("/api/v1/documents/{doc_id}/post", response_model=s.DocumentOut)
     def post_document(doc_id: str, db: DB, user: USER, idempotency_key: str = Header(default="")):
-        return a.serialize_doc(db, a.post_document(db, user, doc_id, idempotency_key, settings.tax_billing_enabled), user)
+        a.tenant_lock(db, user.tenant_id)
+        draft = sc.workable(db, user, doc_id)
+        if sc.assigned(user) and draft.status == "draft":
+            sc.check_input(db, user, s.DocumentIn.model_validate(draft.payload))
+        done = a.post_document(db, user, doc_id, idempotency_key, settings.tax_billing_enabled)
+        if not sc.visible(user, done):
+            # Posting settled it into another warehouse's books; not this person's to record.
+            raise HTTPException(404, "Record was not found in your company")
+        return a.serialize_doc(db, done, user)
 
     @app.post("/api/v1/documents/{doc_id}/reverse", response_model=s.DocumentOut)
     def reverse_payment(doc_id: str, db: DB, user: USER, idempotency_key: str = Header(default="")):
         """Undo a posted receipt or payment (a bounced cheque, a payment entered twice). Posts a linked
         reversal journal dated today; any invoice the payment settled becomes due again."""
         a.tenant_lock(db, user.tenant_id)
-        original = a.owned(db, m.Document, doc_id, user.tenant_id)
+        original = sc.workable(db, user, doc_id)
         prior = db.scalar(select(m.Idempotency).where(m.Idempotency.tenant_id == user.tenant_id, m.Idempotency.key == idempotency_key)) if idempotency_key else None
         if prior:
             done = a.owned(db, m.Document, prior.result_id, user.tenant_id)
@@ -603,7 +632,9 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def allocate_payment(doc_id: str, data: s.AllocateIn, db: DB, user: USER):
         require(user, FINANCE | {"Sales"})
         a.tenant_lock(db, user.tenant_id)
-        payment = a.owned(db, m.Document, doc_id, user.tenant_id)
+        payment = sc.workable(db, user, doc_id)
+        for item in data.allocations:
+            sc.readable(db, user, item.document_id)
         a.allow_document(user, payment.kind)
         if payment.kind not in {"receipt", "payment"} or payment.status != "posted":
             raise HTTPException(422, "Select a posted payment or receipt")
@@ -615,7 +646,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def set_job(doc_id: str, data: s.JobIn, db: DB, user: USER):
         if user.role == "Viewer":
             raise HTTPException(403, "Viewers cannot change job status")
-        doc = a.owned(db, m.Document, doc_id, user.tenant_id)
+        doc = sc.workable(db, user, doc_id)
         a.allow_document(user, doc.kind)
         if doc.kind not in {"sale", "quotation"}:
             raise HTTPException(422, "Only sales invoices and quotations can be tracked as jobs")
@@ -627,7 +658,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     @app.get("/api/v1/documents/{doc_id}/pdf")
     def pdf(doc_id: str, db: DB, user: USER, inline: bool = False):
-        doc = a.owned(db, m.Document, doc_id, user.tenant_id)
+        doc = sc.readable(db, user, doc_id)
         a.serialize_doc(db, doc, user)
         if user.role == "Warehouse":
             raise HTTPException(403, "Financial PDFs are restricted")
@@ -639,7 +670,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.get("/api/v1/documents/{doc_id}/ticket")
     def job_ticket(doc_id: str, db: DB, user: USER, inline: bool = False):
         """A job ticket for the production floor: items and job details, no prices."""
-        doc = a.owned(db, m.Document, doc_id, user.tenant_id)
+        doc = sc.readable(db, user, doc_id)
         a.serialize_doc(db, doc, user)
         if doc.kind not in {"sale", "quotation"}:
             raise HTTPException(422, "Job tickets are made from invoices and quotations")
@@ -667,7 +698,11 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def journals(db: DB, user: FIN):
         result = []
         for journal in db.scalars(select(m.Journal).where(m.Journal.tenant_id == user.tenant_id).order_by(m.Journal.date.desc()).limit(1000)):
-            lines = db.scalars(select(m.LedgerLine).where(m.LedgerLine.tenant_id == user.tenant_id, m.LedgerLine.journal_id == journal.id)).all()
+            line_query = select(m.LedgerLine).where(m.LedgerLine.tenant_id == user.tenant_id, m.LedgerLine.journal_id == journal.id)
+            own = sc.assigned(user)
+            lines = db.scalars(line_query.where(m.LedgerLine.warehouse_id == own) if own else line_query).all()
+            if own and not lines:
+                continue
             result.append({"id": journal.id, "document_id": journal.document_id, "date": str(journal.date), "description": journal.description, "entries": [{"account": x.account, "name": a.ACCOUNTS[x.account][0], "debit": str(x.debit), "credit": str(x.credit), "contact_id": x.contact_id} for x in lines]})
         return result
 
@@ -695,7 +730,13 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         require(user, READ_COSTS | ({"Sales"} if kind == "sale" else set()))
         if kind not in {"sale", "purchase_bill"}:
             raise HTTPException(422, "Choose sale or purchase_bill")
-        return reports.aging(db, user.tenant_id, kind, end)
+        rows = reports.aging(db, user.tenant_id, kind, end)
+        own = sc.assigned(user)
+        if own:
+            # Until the reports take a warehouse (next task), staff see only their own warehouse's invoices.
+            mine = set(db.scalars(select(m.Document.id).where(m.Document.tenant_id == user.tenant_id, m.Document.warehouse_id == own)))
+            rows = [row for row in rows if row["id"] in mine]
+        return rows
 
     @app.get("/api/v1/reports/margins")
     def margins(db: DB, user: FIN, start: date | None = None, end: date | None = None):

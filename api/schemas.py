@@ -47,6 +47,8 @@ class UserIn(Input):
 class UserUpdate(Input):
     role: Role | None = None
     active: bool | None = None
+    # The warehouse this person works in; null means all warehouses. Sent only to change it.
+    warehouse_id: str | None = Field(default=None, max_length=36)
 
 
 class PasswordReset(Input):
