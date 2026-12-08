@@ -636,6 +636,53 @@
         }
       }
     },
+    "/api/v1/products/{product_id}": {
+      "put": {
+        "summary": "Update Product",
+        "operationId": "update_product_api_v1_products__product_id__put",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/warehouses": {
       "get": {
         "summary": "Warehouses",
@@ -1065,6 +1112,55 @@
         }
       }
     },
+    "/api/v1/documents/{doc_id}/job": {
+      "put": {
+        "summary": "Set Job",
+        "operationId": "set_job_api_v1_documents__doc_id__job_put",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/documents/{doc_id}/pdf": {
       "get": {
         "summary": "Pdf",
@@ -1077,6 +1173,64 @@
             "schema": {
               "type": "string",
               "title": "Doc Id"
+            }
+          },
+          {
+            "name": "inline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Inline"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{doc_id}/ticket": {
+      "get": {
+        "summary": "Job Ticket",
+        "description": "A job ticket for the production floor: items and job details, no prices.",
+        "operationId": "job_ticket_api_v1_documents__doc_id__ticket_get",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Doc Id"
+            }
+          },
+          {
+            "name": "inline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Inline"
             }
           }
         ],
@@ -2175,6 +2329,24 @@
             "title": "Address",
             "default": ""
           },
+          "phone": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Phone",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email",
+            "default": ""
+          },
+          "invoice_note": {
+            "type": "string",
+            "maxLength": 600,
+            "title": "Invoice Note",
+            "default": ""
+          },
           "vat_registered": {
             "type": "boolean",
             "title": "Vat Registered",
@@ -2539,6 +2711,51 @@
             "type": "integer",
             "title": "Version"
           },
+          "job_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Status"
+          },
+          "converted_to": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Converted To"
+          },
+          "advance_paid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Paid"
+          },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -2737,6 +2954,12 @@
             ],
             "title": "Unit",
             "default": "base"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Description",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -2746,6 +2969,47 @@
           "quantity"
         ],
         "title": "Item"
+      },
+      "JobIn": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "designing",
+                  "printing",
+                  "ready",
+                  "delivered",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "JobIn",
+        "description": "Set or clear job tracking on a sales order or invoice. Does not touch the books."
       },
       "LockIn": {
         "properties": {
@@ -2835,6 +3099,79 @@
         ],
         "title": "PasswordReset"
       },
+      "PriceTier": {
+        "properties": {
+          "min_quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 999999999,
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Min Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999999,
+                "minimum": 0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "min_quantity",
+          "unit_price"
+        ],
+        "title": "PriceTier"
+      },
+      "Pricing": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "area",
+              "tiers"
+            ],
+            "title": "Method"
+          },
+          "area_unit": {
+            "type": "string",
+            "enum": [
+              "sqft",
+              "sqm"
+            ],
+            "title": "Area Unit",
+            "default": "sqft"
+          },
+          "tiers": {
+            "items": {
+              "$ref": "#/components/schemas/PriceTier"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Tiers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "title": "Pricing",
+        "description": "A price rule the invoice form applies; staff can still change the price on the line."
+      },
       "ProductIn": {
         "properties": {
           "name": {
@@ -2911,6 +3248,21 @@
             ],
             "title": "Reorder Level",
             "default": "0"
+          },
+          "track_stock": {
+            "type": "boolean",
+            "title": "Track Stock",
+            "default": true
+          },
+          "pricing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Pricing"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
