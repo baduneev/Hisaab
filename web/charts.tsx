@@ -5,7 +5,8 @@ import { npr } from './api';
 export function Money({ value, className = '' }: { value: string | number; className?: string }) {
   const text = npr(value);
   const dot = text.lastIndexOf('.');
-  return <span className={`money ${className}`} aria-label={text}><span aria-hidden="true">{dot > 0 ? <>{text.slice(0, dot)}<small>{text.slice(dot)}</small></> : text}</span></span>;
+  // The visible text is what screen readers read: no aria-label on a plain span (browsers ignore it) and nothing hidden.
+  return <span className={`money ${className}`}>{dot > 0 ? <>{text.slice(0, dot)}<small>{text.slice(dot)}</small></> : text}</span>;
 }
 
 const short = (v: number) => Math.abs(v) >= 100000 ? `${(v / 100000).toFixed(v % 100000 ? 1 : 0)}L` : Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v));

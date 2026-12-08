@@ -467,6 +467,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{doc_id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverse Payment
+         * @description Undo a posted receipt or payment (a bounced cheque, a payment entered twice). Posts a linked
+         *     reversal journal dated today; any invoice the payment settled becomes due again.
+         */
+        post: operations["reverse_payment_api_v1_documents__doc_id__reverse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payments/{doc_id}/allocate": {
         parameters: {
             query?: never;
@@ -1078,6 +1099,21 @@ export interface components {
              * @default false
              */
             cash_sale: boolean;
+            /**
+             * Prices Include Vat
+             * @default false
+             */
+            prices_include_vat: boolean;
+            /**
+             * Vat Bill Number
+             * @default
+             */
+            vat_bill_number: string;
+            /**
+             * Refund
+             * @default false
+             */
+            refund: boolean;
             /** Lines */
             lines?: components["schemas"]["Item"][];
             /** Entries */
@@ -1156,6 +1192,8 @@ export interface components {
             } | null;
             /** Advance Paid */
             advance_paid?: string | null;
+            /** Reversed By */
+            reversed_by?: string | null;
             /** Delivery Date */
             delivery_date?: string | null;
             /** Created At */
@@ -2341,6 +2379,39 @@ export interface operations {
         };
     };
     post_document_api_v1_documents__doc_id__post_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string;
+            };
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reverse_payment_api_v1_documents__doc_id__reverse_post: {
         parameters: {
             query?: never;
             header?: {

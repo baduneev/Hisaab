@@ -6,11 +6,15 @@ from sqlalchemy import select, func
 from . import models as m
 from .calendar import fiscal_year, today, calendar_info
 from .schemas import DocumentIn
-from .security import allow_document, can_read_document, READ_COSTS
+from .security import allow_document, can_read_document, READ_COSTS, FINANCE
+from .vat import ALLOWED_RATES, split_vat
 
 D = Decimal
 ZERO = D("0")
 CENT = D("0.01")
+QTY = D("0.0001")  # stock quantities are stored to 4 decimals
+# The largest bill one document may hold. Ledger and stock columns are NUMERIC(20,2), so this leaves room for totals to add up.
+MAX_BILL = D("1000000000000000")
 ACCOUNTS = {
     "1000": ("Cash in hand", "asset"), "1010": ("Bank account", "asset"),
     "1100": ("Accounts receivable", "asset"), "1200": ("Inventory", "asset"),
@@ -44,28 +48,69 @@ def audit(db, user, action, record_id, details=None):
     db.add(m.Audit(tenant_id=user.tenant_id, user_id=user.id, action=action, record_id=record_id, details=details or {}))
 
 
-def outstanding(db, doc, as_of=None):
-    allocation_query = select(func.coalesce(func.sum(m.Allocation.amount), 0)).join(m.Document, m.Allocation.payment_id == m.Document.id).where(m.Allocation.tenant_id == doc.tenant_id, m.Allocation.document_id == doc.id)
-    return_query = select(func.coalesce(func.sum(m.Document.total), 0)).where(m.Document.tenant_id == doc.tenant_id, m.Document.reference_id == doc.id, m.Document.status == "posted", m.Document.kind.in_(["sale_return", "purchase_return"]))
+def reversal_query(tenant_id, as_of=None):
+    """Ids of documents undone by a linked reversal journal, such as a receipt whose cheque bounced."""
+    query = select(m.Document.reference_id).where(m.Document.tenant_id == tenant_id, m.Document.kind == "journal", m.Document.status == "posted", m.Document.reference_id.is_not(None))
+    return query.where(m.Document.date <= as_of) if as_of else query
+
+
+def reversal_of(db, doc):
+    """The posted journal that reverses this document, if any."""
+    return db.scalar(select(m.Document.id).where(m.Document.tenant_id == doc.tenant_id, m.Document.kind == "journal", m.Document.status == "posted", m.Document.reference_id == doc.id))
+
+
+def outstanding_many(db, tenant_id, docs, as_of=None):
+    """What is still owed on each document, keyed by id: two grouped queries however many documents there are."""
+    ids = [doc.id for doc in docs]
+    if not ids:
+        return {}
+    allocation_query = (select(m.Allocation.document_id, func.sum(m.Allocation.amount)).join(m.Document, m.Allocation.payment_id == m.Document.id)
+                        .where(m.Allocation.tenant_id == tenant_id, m.Allocation.document_id.in_(ids), m.Allocation.payment_id.not_in(reversal_query(tenant_id, as_of)))
+                        .group_by(m.Allocation.document_id))
+    # A supplier bill also drops by returns made against the goods receipt it bills.
+    references = set(ids) | {doc.reference_id for doc in docs if doc.kind == "purchase_bill" and doc.reference_id}
+    return_query = (select(m.Document.reference_id, func.sum(m.Document.total))
+                    .where(m.Document.tenant_id == tenant_id, m.Document.reference_id.in_(references), m.Document.status == "posted", m.Document.kind.in_(["sale_return", "purchase_return"]))
+                    .group_by(m.Document.reference_id))
     if as_of:
         allocation_query = allocation_query.where(m.Document.date <= as_of, m.Allocation.allocated_on <= as_of)
         return_query = return_query.where(m.Document.date <= as_of)
-    allocated = db.scalar(allocation_query) or ZERO
-    returned = db.scalar(return_query) or ZERO
-    if doc.kind == "purchase_bill" and doc.reference_id:
-        query = select(func.coalesce(func.sum(m.Document.total), 0)).where(m.Document.tenant_id == doc.tenant_id, m.Document.reference_id == doc.reference_id, m.Document.status == "posted", m.Document.kind == "purchase_return")
-        if as_of:
-            query = query.where(m.Document.date <= as_of)
-        returned += db.scalar(query) or ZERO
-    if doc.payload.get("cash_sale"):
-        return ZERO
-    return money(max(ZERO, doc.total - allocated - returned))
+    allocated = {key: D(str(value)) for key, value in db.execute(allocation_query)}
+    returned = {key: D(str(value)) for key, value in db.execute(return_query)}
+    result = {}
+    for doc in docs:
+        if doc.payload.get("cash_sale"):
+            result[doc.id] = ZERO
+            continue
+        less = allocated.get(doc.id, ZERO) + returned.get(doc.id, ZERO)
+        if doc.kind == "purchase_bill" and doc.reference_id:
+            less += returned.get(doc.reference_id, ZERO)
+        result[doc.id] = money(max(ZERO, doc.total - less))
+    return result
 
 
-def serialize_doc(db, doc, user):
+def outstanding(db, doc, as_of=None):
+    return outstanding_many(db, doc.tenant_id, [doc], as_of)[doc.id]
+
+
+def serialize_docs(db, docs, user):
+    """Serialize a list with batched lookups, so long lists don't run queries per row."""
+    docs = [doc for doc in docs if can_read_document(user, doc.kind)]
+    owed = outstanding_many(db, user.tenant_id, docs)
+    contact_ids = {doc.contact_id for doc in docs if doc.contact_id}
+    contacts = {c.id: c for c in db.scalars(select(m.Contact).where(m.Contact.tenant_id == user.tenant_id, m.Contact.id.in_(contact_ids)))} if contact_ids else {}
+    payments = [doc.id for doc in docs if doc.kind in {"receipt", "payment"} and doc.status == "posted"]
+    reversals = dict(db.execute(select(m.Document.reference_id, m.Document.id).where(m.Document.tenant_id == user.tenant_id, m.Document.kind == "journal", m.Document.status == "posted", m.Document.reference_id.in_(payments))).all()) if payments else {}
+    return [serialize_doc(db, doc, user, owed=owed[doc.id], contacts=contacts, reversals=reversals) for doc in docs]
+
+
+def serialize_doc(db, doc, user, owed=None, contacts=None, reversals=None):
     if not can_read_document(user, doc.kind):
         raise HTTPException(403, "This transaction is restricted to your accounting team")
-    contact = owned(db, m.Contact, doc.contact_id, user.tenant_id) if doc.contact_id else None
+    if doc.contact_id:
+        contact = contacts[doc.contact_id] if contacts is not None else owned(db, m.Contact, doc.contact_id, user.tenant_id)
+    else:
+        contact = None
     payload = dict(doc.payload)
     if user.role not in READ_COSTS:
         payload = {k: v for k, v in payload.items() if k not in {"entries", "cost_total"}}
@@ -81,19 +126,30 @@ def serialize_doc(db, doc, user):
         links["converted_to"] = {"id": invoice.id, "number": invoice.number, "status": invoice.status} if invoice else None
         if financial:
             links["advance_paid"] = str(money(sum((r.total for r in advances_for(db, doc)), ZERO)))
+    if doc.kind in {"receipt", "payment"} and doc.status == "posted":
+        links["reversed_by"] = reversals.get(doc.id) if reversals is not None else reversal_of(db, doc)
     return {**links, "id": doc.id, "kind": doc.kind, "date": doc.date.isoformat(), "due_date": doc.due_date.isoformat() if doc.due_date else None,
             "contact_id": doc.contact_id, "contact_name": contact.name if contact else None,
             "warehouse_id": doc.warehouse_id, "reference_id": doc.reference_id, "number": doc.number,
             "status": doc.status, "total": str(money(doc.total)) if financial else "0.00",
-            "outstanding": str(outstanding(db, doc)) if financial else "0.00", "payload": payload,
+            "outstanding": str(owed if owed is not None else outstanding(db, doc)) if financial else "0.00", "payload": payload,
             "version": doc.version, "job_status": doc.job_status, "delivery_date": doc.delivery_date.isoformat() if doc.delivery_date else None, "created_at": doc.created_at.isoformat(), "posted_at": doc.posted_at.isoformat() if doc.posted_at else None}
 
 
 def validate_refs(db, user, data):
+    if data.refund:
+        if data.kind not in {"receipt", "payment"}:
+            raise HTTPException(422, "Only a receipt or a payment can be a refund")
+        if user.role not in FINANCE:
+            raise HTTPException(403, "Only the owner or an accountant can record a refund")
+        if data.allocations or data.reference_id:
+            raise HTTPException(422, "A refund isn't set against an invoice. Remove the invoice link.")
     if data.contact_id:
         c = owned(db, m.Contact, data.contact_id, user.tenant_id)
-        customer_kinds = {"sale", "quotation", "sale_return", "receipt"}
-        supplier_kinds = {"purchase_order", "goods_receipt", "purchase_bill", "purchase_return", "payment"}
+        # A refund turns the money round: a payment back to a customer, or a receipt back from a supplier.
+        refund = data.kind in {"receipt", "payment"} and data.refund
+        customer_kinds = {"sale", "quotation", "sale_return"} | ({"payment"} if refund else {"receipt"})
+        supplier_kinds = {"purchase_order", "goods_receipt", "purchase_bill", "purchase_return"} | ({"receipt"} if refund else {"payment"})
         if (data.kind in customer_kinds and c.kind == "supplier") or (data.kind in supplier_kinds and c.kind == "customer"):
             raise HTTPException(422, "Select a contact of the correct type for this transaction")
     for warehouse_id in [data.warehouse_id, data.destination_id]:
@@ -110,14 +166,27 @@ def validate_refs(db, user, data):
         owned(db, m.Document, allocation.document_id, user.tenant_id)
 
 
-def create_document(db, user, data: DocumentIn, tax_enabled=False):
-    allow_document(user, data.kind)
-    if (data.tax_invoice or any(line.tax_rate for line in data.lines)) and not tax_enabled:
-        raise HTTPException(403, "Tax invoice issuance is disabled pending IRD verification. Save an internal transaction without VAT.")
-    if data.tax_invoice or any(line.tax_rate for line in data.lines):
-        tenant = db.get(m.Tenant, user.tenant_id)
+def check_vat(tenant, data: DocumentIn, tax_enabled):
+    """Tax invoices stay behind the IRD gate. Internal 13% VAT is allowed for VAT-registered companies on sales and quotations."""
+    if data.tax_invoice:
+        if not tax_enabled:
+            raise HTTPException(403, "Tax invoice issuance is disabled pending IRD verification. Save an internal transaction without VAT.")
         if not tenant.vat_registered or tenant.demo:
             raise HTTPException(403, "This company cannot issue VAT invoices")
+    rates = {line.tax_rate for line in data.lines} - {D("0")}
+    if not rates or data.kind == "sale_return":
+        return  # Returns take their VAT from the original sale.
+    if data.kind not in {"sale", "quotation"}:
+        raise HTTPException(422, "VAT applies to sales and quotations only.")
+    if not tenant.vat_registered:
+        raise HTTPException(422, "Turn on 'Company is VAT registered' in Settings to add VAT.")
+    if not rates <= ALLOWED_RATES:
+        raise HTTPException(422, "VAT can only be 0% or 13%.")
+
+
+def create_document(db, user, data: DocumentIn, tax_enabled=False):
+    allow_document(user, data.kind)
+    check_vat(db.get(m.Tenant, user.tenant_id), data, tax_enabled)
     calendar_info(data.date.isoformat())
     validate_refs(db, user, data)
     contact = owned(db, m.Contact, data.contact_id, user.tenant_id) if data.contact_id else None
@@ -154,6 +223,10 @@ def stock_cost(db, tenant_id, product_id, warehouse_id, quantity):
 
 
 def allocate(db, user, payment, allocations):
+    if allocations and payment.payload.get("refund"):
+        raise HTTPException(422, "A refund isn't set against an invoice")
+    if allocations and payment.status == "posted" and reversal_of(db, payment):
+        raise HTTPException(409, "This payment was reversed, so it can't settle an invoice")
     already = db.scalar(select(func.coalesce(func.sum(m.Allocation.amount), 0)).where(m.Allocation.tenant_id == user.tenant_id, m.Allocation.payment_id == payment.id)) or ZERO
     if sum((a.amount for a in allocations), ZERO) + already > payment.total:
         raise HTTPException(422, "Allocations exceed the available payment amount")
@@ -179,13 +252,15 @@ def converted_invoice(db, quotation, exclude=None):
 
 
 def unallocated(db, receipt):
+    if receipt.status == "posted" and reversal_of(db, receipt):
+        return ZERO
     used = db.scalar(select(func.coalesce(func.sum(m.Allocation.amount), 0)).where(m.Allocation.tenant_id == receipt.tenant_id, m.Allocation.payment_id == receipt.id)) or ZERO
     return money(receipt.total - used)
 
 
 def advances_for(db, quotation):
     """Posted receipts taken as advances against a quotation."""
-    return list(db.scalars(select(m.Document).where(m.Document.tenant_id == quotation.tenant_id, m.Document.kind == "receipt", m.Document.status == "posted", m.Document.reference_id == quotation.id).order_by(m.Document.date, m.Document.created_at)))
+    return list(db.scalars(select(m.Document).where(m.Document.tenant_id == quotation.tenant_id, m.Document.kind == "receipt", m.Document.status == "posted", m.Document.reference_id == quotation.id, m.Document.id.not_in(reversal_query(quotation.tenant_id))).order_by(m.Document.date, m.Document.created_at)))
 
 
 def apply_advances(db, user, doc):
@@ -238,8 +313,7 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         raise HTTPException(422, "Future transactions cannot be posted")
     data = DocumentIn.model_validate(doc.payload)
     validate_refs(db, user, data)
-    if (data.tax_invoice or any(x.tax_rate for x in data.lines)) and (not tax_enabled or not tenant.vat_registered or tenant.demo):
-        raise HTTPException(403, "Tax billing is not enabled for this company")
+    check_vat(tenant, data, tax_enabled)
     if doc.kind in STOCK_KINDS:
         if not doc.warehouse_id:
             raise HTTPException(422, "Choose a warehouse for stock transactions")
@@ -281,10 +355,23 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
     if doc.kind in STOCK_KINDS | {"quotation", "purchase_order"}:
         if not data.lines:
             raise HTTPException(422, "Add at least one product")
+        # VAT is worked out on the bill total (like a paper VAT bill), then shared across lines.
+        split = None
+        if not doc.kind.endswith("return"):
+            amounts = [money(x.quantity * x.unit_price - x.discount) for x in data.lines]
+            if any(a < 0 for a in amounts):
+                raise HTTPException(422, "Discount cannot exceed the line value")
+            if sum(amounts, ZERO) * D("1.13") >= MAX_BILL:
+                raise HTTPException(422, "This bill is too large to record. Split it into smaller bills.")
+            split = split_vat(amounts, [x.tax_rate for x in data.lines], data.prices_include_vat)
         previous_returns = db.scalars(select(m.Document).where(m.Document.tenant_id == tenant.id, m.Document.reference_id == doc.reference_id, m.Document.kind == doc.kind, m.Document.status == "posted")).all() if doc.kind.endswith("return") else []
-        for item in data.lines:
+        for index, item in enumerate(data.lines):
             product = owned(db, m.Product, item.product_id, tenant.id)
-            qty = item.quantity * (product.pack_size if item.unit == "pack" else 1)
+            qty = (item.quantity * (product.pack_size if item.unit == "pack" else 1)).quantize(QTY, rounding=ROUND_HALF_UP)
+            if qty <= 0:
+                raise HTTPException(422, f"{item.quantity} packs of {product.name} is less than 0.0001 {product.unit}. Enter a larger quantity.")
+            if qty > MAX_BILL:
+                raise HTTPException(422, f"The quantity of {product.name} is too large to record")
             unit_price, discount, rate = item.unit_price, item.discount, item.tax_rate
             original = None
             if doc.kind.endswith("return"):
@@ -303,10 +390,7 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
                     line_net, line_tax = D(original["net"]) - old_net, D(original["tax"]) - old_tax
                 unit_price = D(original["unit_price"])
             else:
-                line_net = money(item.quantity * unit_price - discount)
-                if line_net < 0:
-                    raise HTTPException(422, "Discount cannot exceed the line value")
-                line_tax = money(line_net * rate / 100)
+                line_net, line_tax = split[index]
             cost = ZERO
             if not product.track_stock:
                 # Services carry no stock: they can be sold, quoted, billed and returned, but never received or moved.
@@ -388,11 +472,21 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         total = money(data.amount)
         if total <= 0:
             raise HTTPException(422, "Enter a positive amount")
+        if data.refund and doc.kind in {"receipt", "payment"}:
+            # A refund can only settle money already owed the other way round.
+            account = "1100" if doc.kind == "payment" else "2000"
+            balance = db.scalar(select(func.coalesce(func.sum(m.LedgerLine.debit - m.LedgerLine.credit), 0)).where(m.LedgerLine.tenant_id == tenant.id, m.LedgerLine.account == account, m.LedgerLine.contact_id == contact_id)) or ZERO
+            available = money(-D(str(balance)) if account == "1100" else D(str(balance)))
+            who = "this customer" if account == "1100" else "this supplier"
+            if available <= 0:
+                raise HTTPException(422, f"There is nothing to refund: {'you owe ' + who if account == '1100' else who + ' owes you'} nothing.")
+            if total > available:
+                raise HTTPException(422, f"You can refund at most Rs. {available:,}, the amount {'you owe ' + who if account == '1100' else who + ' owes you'}.")
         if doc.kind == "receipt":
             entry(data.account, total)
-            entry("1100", credit=total, contact_id=contact_id)
+            entry("2000" if data.refund else "1100", credit=total, contact_id=contact_id)
         elif doc.kind == "payment":
-            entry("2000", total, contact_id=contact_id)
+            entry("1100" if data.refund else "2000", total, contact_id=contact_id)
             entry(data.account, credit=total)
         else:
             entry(data.expense_account, total)
@@ -410,8 +504,8 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
             entry(item.account, item.debit, item.credit, item.contact_id)
         total = sum((x["debit"] for x in financial_lines), ZERO)
         if doc.kind == "journal" and reference:
-            if reference.kind != "journal" or reference.status != "posted":
-                raise HTTPException(422, "Only a posted manual journal can be reversed using a linked journal")
+            if reference.kind not in {"journal", "receipt", "payment"} or reference.status != "posted":
+                raise HTTPException(422, "Only a posted journal, receipt or payment can be reversed with a linked journal")
             old_journal = db.scalar(select(m.Journal).where(m.Journal.document_id == reference.id, m.Journal.tenant_id == tenant.id))
             old_lines = db.scalars(select(m.LedgerLine).where(m.LedgerLine.journal_id == old_journal.id, m.LedgerLine.tenant_id == tenant.id)).all()
             normalize = lambda rows: sorted((x["account"], str(money(x["debit"])), str(money(x["credit"])), x.get("contact_id") or "") for x in rows)
@@ -419,7 +513,7 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
             if normalize(financial_lines) != normalize(reversed_lines):
                 raise HTTPException(422, "A reversal must exactly reverse the original journal")
             if db.scalar(select(m.Document.id).where(m.Document.tenant_id == tenant.id, m.Document.reference_id == reference.id, m.Document.status == "posted", m.Document.kind == "journal")):
-                raise HTTPException(409, "This journal has already been reversed")
+                raise HTTPException(409, "This has already been reversed")
     if sum((x["debit"] for x in financial_lines), ZERO) != sum((x["credit"] for x in financial_lines), ZERO):
         raise HTTPException(422, "Journal debits must equal credits")
     if doc.kind not in {"quotation", "purchase_order", "transfer"} and not financial_lines:

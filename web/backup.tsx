@@ -40,6 +40,9 @@ const load = (key: string) => store<Saved | undefined>('readonly', s => s.get(ke
 const keep = (key: string, value: Saved) => store('readwrite', s => s.put(value, key));
 const forget = (key: string) => store('readwrite', s => s.delete(key));
 
+/* Today's date in Nepal (YYYY-MM-DD), whatever the computer's time zone: books and backups follow Nepal days. */
+const nepalDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
 async function fetchWorkbook(): Promise<Blob> {
   const response = await fetch('/api/v1/exports/workbook', { credentials: 'same-origin' });
   if (!response.ok) {
@@ -193,7 +196,7 @@ function BackupDialog({ onClose }: { onClose: () => void }) {
     setDownloading(true); setDownloadError(null);
     try {
       const url = URL.createObjectURL(await fetchWorkbook());
-      const link = Object.assign(document.createElement('a'), { href: url, download: `Hisaab backup ${new Date().toISOString().slice(0, 10)}.xlsx` });
+      const link = Object.assign(document.createElement('a'), { href: url, download: `Hisaab backup ${nepalDate()}.xlsx` });
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (error) { setDownloadError(error); } finally { setDownloading(false); }
