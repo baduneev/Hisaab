@@ -302,6 +302,42 @@
         }
       }
     },
+    "/api/v1/company/accounting-style": {
+      "put": {
+        "summary": "Accounting Style",
+        "operationId": "accounting_style_api_v1_company_accounting_style_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountingStyleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "summary": "Users",
@@ -2216,6 +2252,20 @@
   },
   "components": {
     "schemas": {
+      "AccountingStyleIn": {
+        "properties": {
+          "advanced": {
+            "type": "boolean",
+            "title": "Advanced"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "advanced"
+        ],
+        "title": "AccountingStyleIn"
+      },
       "AllocateIn": {
         "properties": {
           "allocations": {

@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, Plus, Upload } from 'lucide-react';
-import { npr, send, type Doc, type Summary } from './api';
-import { DateText, useApp, useData, refreshCompany } from './context';
+import { npr, send, type Doc, type Journal, type Summary } from './api';
+import MoneyFlow from './money-flow';
+import { DateText, useAdvanced, useApp, useData, refreshCompany } from './context';
 import { Button, Empty, ErrorNotice, Field, PageHeading, QueryState, Select, Success } from './components';
 
-type Journal={id:string;document_id:string;date:string;description:string;entries:{account:string;name:string;debit:string;credit:string;contact_id:string|null}[]};
 type BankRow={id:string;account:string;date:string;description:string;amount:string;document_id:string|null};
 
 function Reconciliation() {
@@ -18,6 +18,10 @@ function Reconciliation() {
 }
 
 export default function Accounting() {
+  return useAdvanced() ? <AdvancedAccounting/> : <MoneyFlow/>;
+}
+
+function AdvancedAccounting() {
   const {t,me}=useApp();const [params,setParams]=useSearchParams();const tab=params.get('tab')||'journals';const query=useData<Journal[]>('/journals');const summary=useData<Summary>('/reports/summary');const [expanded,setExpanded]=useState<string|null>(null);
   return <><PageHeading title={t('Accounting','लेखा')} description={t('Every entry connected. Every rupee accounted for.','हरेक प्रविष्टि जोडिएको। हरेक रुपैयाँको हिसाब।')} action={['Owner','Accountant'].includes(me.role)&&<Link className="button" to="/new/journal"><Plus size={17}/>{t('New journal','नयाँ जर्नल')}</Link>}/><div className="metric-row three"><div className="metric"><span>{t('Cash in hand','हातमा नगद')}</span><strong>{npr(summary.data?.cash_in_hand)}</strong><small>1000</small></div><div className="metric"><span>{t('Bank account','बैंक खाता')}</span><strong>{npr(summary.data?.bank)}</strong><small>1010</small></div><div className="metric"><span>{t('Book integrity','लेखा मिलान')}</span><strong className="integrity-value">{summary.data?summary.data.checks.journal_balanced&&summary.data.checks.inventory_reconciled?t('In balance','मिलेको छ'):t('Review needed','समीक्षा चाहिन्छ'):'—'}</strong><small>{t('Ledger and stock control','खाता र मौज्दात मिलान')}</small></div></div><div className="page-tabs">{[['journals','Journal entries','जर्नल'],['cash','Cash & bank ledger','नगद र बैंक खाता'],['bank','Bank reconciliation','बैंक मिलान']].map(([key,en,ne])=><button key={key} className={tab===key?'selected':''} onClick={()=>setParams({tab:key})}>{t(en,ne)}</button>)}</div>{['Owner','Accountant'].includes(me.role)&&<div className="action-links"><Link className="button quiet" to="/new/expense"><Plus size={15}/>{t('Record expense','खर्च लेख्नुहोस्')}</Link><Link className="button quiet" to="/new/opening_balance">{t('Opening balances','सुरु मौज्दात')}</Link><Link className="button quiet" to="/reports?tab=trial">{t('Trial balance','सन्तुलन परीक्षण')}</Link></div>}{tab==='bank'?<Reconciliation/>:<section className="panel"><div className="panel-heading"><h2>{tab==='cash'?t('Cash and bank movements','नगद र बैंकको कारोबार'):t('Posted journal entries','प्रविष्ट जर्नल')}</h2><span className="muted">{t('Click an entry to inspect its accounts','खाता हेर्न प्रविष्टि खोल्नुहोस्')}</span></div><QueryState query={query}>{rows=>{const filtered=tab==='cash'?rows.filter(x=>x.entries.some(e=>['1000','1010'].includes(e.account))):rows;return filtered.length?<div className="journal-list">{filtered.map(row=><div key={row.id} className="journal-record"><button className="journal-summary" onClick={()=>setExpanded(expanded===row.id?null:row.id)} aria-expanded={expanded===row.id}><span><DateText value={row.date}/></span><strong>{row.description}</strong><span className="numeric">{npr(row.entries.reduce((sum,x)=>sum+Number(x.debit),0))}</span><CheckCheck size={16}/></button>{expanded===row.id&&<div className="journal-expanded"><div className="table-scroll"><table><thead><tr><th>{t('Account','खाता')}</th><th className="numeric">{t('Debit','डेबिट')}</th><th className="numeric">{t('Credit','क्रेडिट')}</th></tr></thead><tbody>{row.entries.map((entry,i)=><tr key={i}><td>{entry.account} {entry.name}</td><td className="numeric">{npr(entry.debit)}</td><td className="numeric">{npr(entry.credit)}</td></tr>)}</tbody></table></div><Link className="text-link" to={`/documents/${row.document_id}`}>{t('View source document','मूल कागजात हेर्नुहोस्')}</Link></div>}</div>)}</div>:<Empty title={t('No posted entries yet','प्रविष्टि छैन')} description={t('Post a transaction to automatically create balanced journal entries.','कारोबार प्रविष्ट गर्दा मिलेको जर्नल स्वतः बन्छ।')}/>;}}</QueryState></section>}</>;
 }

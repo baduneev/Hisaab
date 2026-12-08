@@ -155,7 +155,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         permitted = OPERATIONS[user.role]
         kinds = [kind for kind in get_args(s.Kind) if permitted is None or kind in permitted]
-        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
+        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo, "advanced_accounting": company.advanced_accounting}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today()))}
 
     @app.get("/api/v1/health")
     def health(db: DB):
@@ -291,6 +291,15 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         for k, v in data.model_dump().items():
             setattr(tenant, k, v)
         a.audit(db, user, "company.updated", tenant.id)
+        return user_info(db, user)
+
+    # Kept apart from PUT /company: that form rewrites every company field and would reset this choice.
+    @app.put("/api/v1/company/accounting-style")
+    def accounting_style(data: s.AccountingStyleIn, db: DB, user: USER):
+        require(user, {"Owner"})
+        tenant = a.tenant_lock(db, user.tenant_id)
+        tenant.advanced_accounting = data.advanced
+        a.audit(db, user, "company.accounting_style", tenant.id)
         return user_info(db, user)
 
     @app.get("/api/v1/users")
