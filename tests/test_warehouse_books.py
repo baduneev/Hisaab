@@ -144,3 +144,79 @@ def test_reversal_lands_in_the_original_warehouse(client, two_warehouses):
     r = client.post(f"/api/v1/documents/{receipt['id']}/reverse", headers={"Idempotency-Key": str(uuid.uuid4())})
     assert r.status_code == 200, r.text
     assert {x[3] for x in lines_of(client, r.json()["id"])} == {w["pkr"]}
+
+
+def test_refund_uses_only_credit_held_in_its_warehouse(client, two_warehouses):
+    w = two_warehouses
+    invoice = sale(client, w, w["pkr"])
+    post(client, {"kind": "receipt", "date": w["date"], "contact_id": w["customer"], "amount": "3000", "account": "1000",
+                  "allocations": [{"document_id": invoice["id"], "amount": "3000"}]})
+    # Returned in Pokhara: the customer's Rs. 1,500 credit sits in Pokhara's books.
+    returned = post(client, {"kind": "sale_return", "date": w["date"], "contact_id": w["customer"], "reference_id": invoice["id"],
+                             "lines": [{"product_id": w["product"], "quantity": "1"}]})
+    assert returned["warehouse_id"] == w["pkr"]
+    at_ktm = draft(client, {"kind": "payment", "refund": True, "date": w["date"], "warehouse_id": w["ktm"], "contact_id": w["customer"], "amount": "1500", "account": "1000"})
+    r = try_post(client, at_ktm["id"])
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "There is nothing to refund: you owe this customer nothing in Kathmandu warehouse."
+    refund = post(client, {"kind": "payment", "refund": True, "date": w["date"], "warehouse_id": w["pkr"], "contact_id": w["customer"], "amount": "1500", "account": "1000"})
+    assert {x[3] for x in lines_of(client, refund["id"])} == {w["pkr"]}
+
+
+def test_return_without_warehouse_takes_the_original(client, two_warehouses):
+    w = two_warehouses
+    invoice = sale(client, w, w["pkr"])
+    returned = post(client, {"kind": "sale_return", "date": w["date"], "contact_id": w["customer"], "reference_id": invoice["id"],
+                             "lines": [{"product_id": w["product"], "quantity": "1"}]})
+    assert returned["warehouse_id"] == returned["payload"]["warehouse_id"] == w["pkr"]
+    assert {x[3] for x in lines_of(client, returned["id"])} == {w["pkr"]}
+
+
+def test_filled_in_warehouse_is_kept_in_the_payload(client, two_warehouses):
+    w = two_warehouses
+    invoice = sale(client, w, w["pkr"])
+    receipt = post(client, {"kind": "receipt", "date": w["date"], "warehouse_id": w["ktm"], "contact_id": w["customer"], "amount": "1000", "account": "1000",
+                            "allocations": [{"document_id": invoice["id"], "amount": "1000"}]})
+    assert receipt["payload"]["warehouse_id"] == receipt["warehouse_id"] == w["pkr"]
+
+
+OPENING = "date,account,debit,credit\n{day},1000,10000,0\n{day},3000,0,10000\n"
+
+
+def import_opening(client, day, **extra):
+    preview = client.post("/api/v1/imports/preview", json={"kind": "opening_balances", "csv": OPENING.format(day=day), **extra})
+    assert preview.status_code == 200, preview.text
+    return preview.json()
+
+
+def opening_warehouses(client):
+    with client.app.state.session_factory() as db:
+        doc = db.scalar(select(m.Document).where(m.Document.kind == "opening_balance"))
+        journal = db.scalar(select(m.Journal).where(m.Journal.document_id == doc.id))
+        return doc.warehouse_id, {x.warehouse_id for x in db.scalars(select(m.LedgerLine).where(m.LedgerLine.journal_id == journal.id))}
+
+
+def test_opening_balance_import_defaults_to_the_first_warehouse(client, two_warehouses):
+    w = two_warehouses
+    first = client.get("/api/v1/warehouses").json()[0]["id"]
+    batch = import_opening(client, w["date"])
+    assert batch["valid"], batch
+    r = client.post(f"/api/v1/imports/{batch['id']}/commit", headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert r.status_code == 200, r.text
+    assert opening_warehouses(client) == (first, {first})
+
+
+def test_opening_balance_import_into_a_chosen_warehouse(client, two_warehouses):
+    w = two_warehouses
+    batch = import_opening(client, w["date"], warehouse_id=w["pkr"])
+    assert batch["valid"], batch
+    r = client.post(f"/api/v1/imports/{batch['id']}/commit", headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert r.status_code == 200, r.text
+    assert opening_warehouses(client) == (w["pkr"], {w["pkr"]})
+
+
+def test_opening_balance_import_refuses_an_unknown_warehouse_in_preview(client, two_warehouses):
+    w = two_warehouses
+    batch = import_opening(client, w["date"], warehouse_id=str(uuid.uuid4()))
+    assert not batch["valid"]
+    assert batch["errors"] == [{"row": 0, "message": "Choose a warehouse of this company"}]

@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from . import models as m
 from .schemas import ProductIn, ContactIn, DocumentIn
-from .accounting import owned, tenant_lock, create_document, post_document, audit, ACCOUNTS, money
+from .accounting import owned, tenant_lock, create_document, post_document, audit, first_warehouse, ACCOUNTS, money
 
 TEMPLATES = {
     "products": "name,sku,category,unit,pack_unit,pack_size,sale_price,reorder_level\nBasmati rice,RICE25,Food,bag,carton,4,1850,10\n",
@@ -35,6 +35,13 @@ def parse_csv(text):
 def preview(db, user, data):
     rows = parse_csv(data.csv)
     normalized, errors, seen = [], [], set()
+    warehouse_id = None
+    if data.kind == "opening_balances":
+        # Checked here so a wrong warehouse shows in the preview, not at commit.
+        if data.warehouse_id and not db.scalar(select(m.Warehouse.id).where(m.Warehouse.tenant_id == user.tenant_id, m.Warehouse.id == data.warehouse_id)):
+            errors.append({"row": 0, "message": "Choose a warehouse of this company"})
+        else:
+            warehouse_id = data.warehouse_id or first_warehouse(db, user.tenant_id)
     for index, row in enumerate(rows, start=2):
         try:
             row = {k: v for k, v in row.items() if v != ""}
@@ -52,7 +59,7 @@ def preview(db, user, data):
                     raise ValueError("SKU or warehouse does not exist in this company")
                 value = DocumentIn.model_validate({"kind": "opening_stock", "date": row["date"], "warehouse_id": warehouse.id, "lines": [{"product_id": product.id, "quantity": row["quantity"], "unit_price": row["unit_cost"]}]}).model_dump(mode="json")
             else:
-                value = {"date": date.fromisoformat(row["date"]).isoformat(), "account": row["account"], "debit": str(money(row.get("debit", "0"))), "credit": str(money(row.get("credit", "0"))), "contact_id": row.get("contact_id")}
+                value = {"date": date.fromisoformat(row["date"]).isoformat(), "account": row["account"], "debit": str(money(row.get("debit", "0"))), "credit": str(money(row.get("credit", "0"))), "contact_id": row.get("contact_id"), "warehouse_id": warehouse_id}
                 if value["account"] not in ACCOUNTS or value["account"] == "1200":
                     raise ValueError("Invalid account; use opening stock for inventory")
                 if value["contact_id"]:
@@ -96,7 +103,10 @@ def commit(db, user, batch_id, key):
             doc = create_document(db, user, DocumentIn.model_validate(row))
             post_document(db, user, doc.id, f"import-{batch.id}-{index}")
     else:
-        data = DocumentIn.model_validate({"kind": "opening_balance", "date": batch.rows[0]["date"], "entries": [{k: v for k, v in row.items() if k != "date"} for row in batch.rows]})
+        # Batches previewed before warehouse books carry no warehouse: they open the first one.
+        warehouse_id = batch.rows[0].get("warehouse_id") or first_warehouse(db, user.tenant_id)
+        data = DocumentIn.model_validate({"kind": "opening_balance", "date": batch.rows[0]["date"], "warehouse_id": warehouse_id,
+                                          "entries": [{k: v for k, v in row.items() if k not in {"date", "warehouse_id"}} for row in batch.rows]})
         doc = create_document(db, user, data)
         post_document(db, user, doc.id, f"import-{batch.id}-opening")
     batch.committed = True

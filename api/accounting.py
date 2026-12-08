@@ -380,6 +380,9 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
     elif doc.kind in {"purchase_bill", "journal"} and doc.reference_id:
         # A bill sits with its goods receipt; a reversal undoes the original where it was posted.
         doc.warehouse_id = owned(db, m.Document, doc.reference_id, tenant.id).warehouse_id or doc.warehouse_id
+    elif doc.kind in {"sale_return", "purchase_return"} and doc.reference_id and not doc.warehouse_id:
+        # Returns go back to the original's warehouse (a different one is refused further down).
+        doc.warehouse_id = owned(db, m.Document, doc.reference_id, tenant.id).warehouse_id
     if doc.kind not in {"quotation", "purchase_order"}:
         require_warehouse(db, tenant.id, doc)
     if doc.kind in STOCK_KINDS:
@@ -547,13 +550,17 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         if data.refund and doc.kind in {"receipt", "payment"}:
             # A refund can only settle money already owed the other way round.
             account = "1100" if doc.kind == "payment" else "2000"
-            balance = db.scalar(select(func.coalesce(func.sum(m.LedgerLine.debit - m.LedgerLine.credit), 0)).where(m.LedgerLine.tenant_id == tenant.id, m.LedgerLine.account == account, m.LedgerLine.contact_id == contact_id)) or ZERO
+            # Only credit held in this warehouse's books: another warehouse's credit stays there until the money is moved.
+            balance = db.scalar(select(func.coalesce(func.sum(m.LedgerLine.debit - m.LedgerLine.credit), 0))
+                                .where(m.LedgerLine.tenant_id == tenant.id, m.LedgerLine.account == account, m.LedgerLine.contact_id == contact_id,
+                                       m.LedgerLine.warehouse_id == doc.warehouse_id)) or ZERO
             available = money(-D(str(balance)) if account == "1100" else D(str(balance)))
             who = "this customer" if account == "1100" else "this supplier"
+            where = warehouse_names(db, [doc.warehouse_id]).get(doc.warehouse_id, "this warehouse")
             if available <= 0:
-                raise HTTPException(422, f"There is nothing to refund: {'you owe ' + who if account == '1100' else who + ' owes you'} nothing.")
+                raise HTTPException(422, f"There is nothing to refund: {'you owe ' + who if account == '1100' else who + ' owes you'} nothing in {where}.")
             if total > available:
-                raise HTTPException(422, f"You can refund at most Rs. {available:,}, the amount {'you owe ' + who if account == '1100' else who + ' owes you'}.")
+                raise HTTPException(422, f"You can refund at most Rs. {available:,}, the amount {'you owe ' + who if account == '1100' else who + ' owes you'} in {where}.")
         if doc.kind == "receipt":
             entry(data.account, total)
             entry("2000" if data.refund else "1100", credit=total, contact_id=contact_id)
@@ -600,7 +607,7 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
     tenant.sequences = seq
     doc.number = f"{PREFIX[doc.kind]}-{fy}-{seq[sequence_key]:05d}"
     doc.total = total
-    doc.payload = {**doc.payload, "lines": lines, "net": str(net), "tax": str(tax), "cost_total": str(cost_total)}
+    doc.payload = {**doc.payload, "warehouse_id": doc.warehouse_id, "lines": lines, "net": str(net), "tax": str(tax), "cost_total": str(cost_total)}
     if financial_lines:
         description = f"{doc.number} {data.notes}"
         if doc.kind == "transfer":

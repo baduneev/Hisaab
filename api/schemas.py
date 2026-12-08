@@ -225,6 +225,8 @@ class AccountingStyleIn(Input):
 class ImportIn(Input):
     kind: Literal["products", "contacts", "opening_stock", "opening_balances"]
     csv: str = Field(max_length=2_000_000)
+    # Opening balances: the warehouse whose books they open. Empty means the company's first warehouse.
+    warehouse_id: str | None = None
 
 
 class BankImport(Input):
