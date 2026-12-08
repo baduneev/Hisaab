@@ -1101,6 +1101,56 @@
         }
       }
     },
+    "/api/v1/documents/{doc_id}/reverse": {
+      "post": {
+        "summary": "Reverse Payment",
+        "description": "Undo a posted receipt or payment (a bounced cheque, a payment entered twice). Posts a linked\nreversal journal dated today; any invoice the payment settled becomes due again.",
+        "operationId": "reverse_payment_api_v1_documents__doc_id__reverse_post",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Doc Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payments/{doc_id}/allocate": {
       "post": {
         "summary": "Allocate Payment",
@@ -2562,6 +2612,22 @@
             "title": "Cash Sale",
             "default": false
           },
+          "prices_include_vat": {
+            "type": "boolean",
+            "title": "Prices Include Vat",
+            "default": false
+          },
+          "vat_bill_number": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Vat Bill Number",
+            "default": ""
+          },
+          "refund": {
+            "type": "boolean",
+            "title": "Refund",
+            "default": false
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/Item"
@@ -2794,6 +2860,17 @@
               }
             ],
             "title": "Advance Paid"
+          },
+          "reversed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed By"
           },
           "delivery_date": {
             "anyOf": [

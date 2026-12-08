@@ -32,6 +32,26 @@ from .mailer import send_email, check_mail_settings
 logger = logging.getLogger("hisaab")
 
 
+def csv_safe(value):
+    """Stop spreadsheet formula injection without turning negative numbers into text."""
+    text_value = str(value)
+    if not text_value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return value
+    try:
+        Decimal(text_value)
+        return value
+    except ArithmeticError:
+        return "'" + text_value
+
+
+def allowed_origins(base_url):
+    """This server, the configured public address, and the Vite dev server only for a local install."""
+    origins = {base_url.rstrip("/"), settings.app_url.rstrip("/")}
+    if settings.app_url.startswith(("http://127.0.0.1", "http://localhost")):
+        origins |= {"http://127.0.0.1:5188", "http://localhost:5188"}
+    return origins
+
+
 def create_app(database_url=None, testing=False, registration_enabled=None):
     engine, factory = m.database(database_url or settings.database_url)
     registration_open = settings.registration_enabled if registration_enabled is None else registration_enabled
@@ -64,8 +84,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         started, request_id = time.monotonic(), secrets.token_hex(8)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("origin")
-            allowed = {str(request.base_url).rstrip("/"), "http://127.0.0.1:5188", "http://localhost:5188"}
-            if origin and origin not in allowed or request.headers.get("sec-fetch-site") == "cross-site":
+            if origin and origin not in allowed_origins(str(request.base_url)) or request.headers.get("sec-fetch-site") == "cross-site":
                 return JSONResponse({"detail": "Cross-origin writes are not allowed"}, status_code=403)
             if int(request.headers.get("content-length", "0") or 0) > 2_500_000:
                 return JSONResponse({"detail": "Request is too large"}, status_code=413)
@@ -423,16 +442,30 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if user.role == "Sales" and contact.kind != "customer":
             raise HTTPException(403, "Supplier statements are restricted")
         docs = db.scalars(select(m.Document).where(m.Document.tenant_id == user.tenant_id, m.Document.contact_id == contact.id).order_by(m.Document.date.desc(), m.Document.created_at.desc())).all()
-        unallocated, running, history = a.ZERO, a.ZERO, []
-        for doc in docs:
-            if doc.status == "posted" and doc.kind in {"receipt", "payment"}:
-                allocated = db.scalar(select(func.coalesce(func.sum(m.Allocation.amount), 0)).where(m.Allocation.tenant_id == user.tenant_id, m.Allocation.payment_id == doc.id)) or a.ZERO
-                unallocated += doc.total - allocated
-        for line, journal in sorted(reports.ledger_rows(db, user.tenant_id), key=lambda x: (x[1].date, x[1].id)):
-            if line.contact_id == contact.id:
-                running += (line.credit - line.debit) if line.account == "2000" else (line.debit - line.credit)
-                history.append({"date": str(journal.date), "description": journal.description, "debit": str(line.debit), "credit": str(line.credit), "balance": str(a.money(running)), "document_id": journal.document_id})
-        return {"contact": {"id": contact.id, **{key: getattr(contact, key) for key in s.ContactIn.model_fields}}, "balance": str(reports.contact_balance(db, user.tenant_id, contact.id)), "unallocated": str(a.money(unallocated)), "documents": [a.serialize_doc(db, x, user) for x in docs if can_read_document(user, x.kind)], "ledger": history, "aging": [x for x in reports.aging(db, user.tenant_id, "purchase_bill" if contact.kind == "supplier" else "sale") if x["contact_id"] == contact.id]}
+        # Money received or paid that isn't yet set against an invoice. Refunds and reversed payments don't count.
+        payments = [doc for doc in docs if doc.status == "posted" and doc.kind in {"receipt", "payment"} and not doc.payload.get("refund")]
+        unallocated = a.ZERO
+        if payments:
+            ids = [doc.id for doc in payments]
+            used = dict(db.execute(select(m.Allocation.payment_id, func.sum(m.Allocation.amount)).where(m.Allocation.tenant_id == user.tenant_id, m.Allocation.payment_id.in_(ids)).group_by(m.Allocation.payment_id)).all())
+            reversed_ids = set(db.scalars(a.reversal_query(user.tenant_id).where(m.Document.reference_id.in_(ids))))
+            unallocated = sum((doc.total - Decimal(str(used.get(doc.id, 0))) for doc in payments if doc.id not in reversed_ids), a.ZERO)
+        running, history = a.ZERO, []
+        rows = db.execute(select(m.LedgerLine, m.Journal).join(m.Journal, m.LedgerLine.journal_id == m.Journal.id).where(m.LedgerLine.tenant_id == user.tenant_id, m.LedgerLine.contact_id == contact.id).order_by(m.Journal.date, m.Journal.id)).all()
+        for line, journal in rows:
+            running += (line.credit - line.debit) if line.account == "2000" else (line.debit - line.credit)
+            history.append({"date": str(journal.date), "description": journal.description, "debit": str(line.debit), "credit": str(line.credit), "balance": str(a.money(running)), "document_id": journal.document_id})
+        invoices = [doc for doc in docs if doc.status == "posted" and doc.kind == ("purchase_bill" if contact.kind == "supplier" else "sale")]
+        owed = a.outstanding_many(db, user.tenant_id, invoices)
+        today_ = today()
+        aging = []
+        for doc in sorted(invoices, key=lambda x: x.due_date or x.date):
+            if owed[doc.id] <= 0:
+                continue
+            overdue = max(0, (today_ - (doc.due_date or doc.date)).days)
+            bucket = "current" if not overdue else "1–30" if overdue <= 30 else "31–60" if overdue <= 60 else "61–90" if overdue <= 90 else "90+"
+            aging.append({"id": doc.id, "number": doc.number, "contact_id": contact.id, "contact_name": contact.name, "date": str(doc.date), "due_date": str(doc.due_date or doc.date), "amount": str(owed[doc.id]), "days_overdue": overdue, "bucket": bucket, "href": f"/documents/{doc.id}"})
+        return {"contact": {"id": contact.id, **{key: getattr(contact, key) for key in s.ContactIn.model_fields}}, "balance": str(a.money(running)), "unallocated": str(a.money(unallocated)), "documents": a.serialize_docs(db, docs, user), "ledger": history, "aging": aging}
 
     @app.get("/api/v1/products")
     def products(db: DB, user: USER):
@@ -503,7 +536,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if contact_id:
             a.owned(db, m.Contact, contact_id, user.tenant_id)
             query = query.where(m.Document.contact_id == contact_id)
-        return [a.serialize_doc(db, doc, user) for doc in db.scalars(query.order_by(m.Document.date.desc(), m.Document.created_at.desc()).offset(offset).limit(limit)) if can_read_document(user, doc.kind)]
+        return a.serialize_docs(db, db.scalars(query.order_by(m.Document.date.desc(), m.Document.created_at.desc()).offset(offset).limit(limit)).all(), user)
 
     @app.post("/api/v1/documents", status_code=201, response_model=s.DocumentOut)
     def add_document(data: s.DocumentIn, db: DB, user: USER):
@@ -529,8 +562,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         except Exception as exc:
             raise HTTPException(422, "Draft changes are invalid") from exc
         a.validate_refs(db, user, value)
-        if value.tax_invoice or any(x.tax_rate for x in value.lines):
-            raise HTTPException(403, "Tax draft editing is disabled pending verification")
+        a.check_vat(db.get(m.Tenant, user.tenant_id), value, settings.tax_billing_enabled)
         for key in ["date", "due_date", "contact_id", "warehouse_id", "reference_id"]:
             setattr(doc, key, getattr(value, key))
         doc.payload = value.model_dump(mode="json")
@@ -541,6 +573,30 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.post("/api/v1/documents/{doc_id}/post", response_model=s.DocumentOut)
     def post_document(doc_id: str, db: DB, user: USER, idempotency_key: str = Header(default="")):
         return a.serialize_doc(db, a.post_document(db, user, doc_id, idempotency_key, settings.tax_billing_enabled), user)
+
+    @app.post("/api/v1/documents/{doc_id}/reverse", response_model=s.DocumentOut)
+    def reverse_payment(doc_id: str, db: DB, user: USER, idempotency_key: str = Header(default="")):
+        """Undo a posted receipt or payment (a bounced cheque, a payment entered twice). Posts a linked
+        reversal journal dated today; any invoice the payment settled becomes due again."""
+        a.tenant_lock(db, user.tenant_id)
+        original = a.owned(db, m.Document, doc_id, user.tenant_id)
+        prior = db.scalar(select(m.Idempotency).where(m.Idempotency.tenant_id == user.tenant_id, m.Idempotency.key == idempotency_key)) if idempotency_key else None
+        if prior:
+            done = a.owned(db, m.Document, prior.result_id, user.tenant_id)
+            if done.reference_id != original.id:
+                raise HTTPException(409, "This idempotency key belongs to a different operation")
+            return a.serialize_doc(db, done, user)
+        if original.kind not in {"receipt", "payment"} or original.status != "posted":
+            raise HTTPException(422, "Only a posted receipt or payment can be reversed here")
+        if a.reversal_of(db, original):
+            raise HTTPException(409, "This has already been reversed")
+        journal = db.scalar(select(m.Journal).where(m.Journal.tenant_id == user.tenant_id, m.Journal.document_id == original.id))
+        lines = db.scalars(select(m.LedgerLine).where(m.LedgerLine.tenant_id == user.tenant_id, m.LedgerLine.journal_id == journal.id)).all()
+        data = s.DocumentIn(kind="journal", date=today(), reference_id=original.id, notes=f"Reversal of {original.number}",
+                            entries=[s.Entry(account=x.account, debit=x.credit, credit=x.debit, contact_id=x.contact_id) for x in lines])
+        draft = a.create_document(db, user, data, settings.tax_billing_enabled)
+        db.flush()
+        return a.serialize_doc(db, a.post_document(db, user, draft.id, idempotency_key, settings.tax_billing_enabled), user)
 
     @app.post("/api/v1/payments/{doc_id}/allocate")
     def allocate_payment(doc_id: str, data: s.AllocateIn, db: DB, user: USER):
@@ -675,7 +731,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             writer = csv.DictWriter(content, fieldnames=values[0].keys())
             writer.writeheader()
             for value in values:
-                writer.writerow({k: ("'" + str(v)) if str(v).startswith(("=", "+", "-", "@", "\t", "\r")) else v for k, v in value.items()})
+                writer.writerow({k: csv_safe(v) for k, v in value.items()})
         return Response(content.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
 
     @app.get("/api/v1/exports/workbook", response_class=Response, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}}}})
@@ -792,7 +848,11 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     @app.get("/api/v1/audit")
     def audit_log(db: DB, user: FIN):
-        return [{"id": x.id, "action": x.action, "record_id": x.record_id, "details": x.details, "created_at": x.created_at.isoformat()} for x in db.scalars(select(m.Audit).where(m.Audit.tenant_id == user.tenant_id).order_by(m.Audit.created_at.desc()).limit(500))]
+        rows = db.scalars(select(m.Audit).where(m.Audit.tenant_id == user.tenant_id).order_by(m.Audit.created_at.desc()).limit(500)).all()
+        names = dict(db.execute(select(m.User.id, m.User.name).where(m.User.tenant_id == user.tenant_id)).all())
+        # SQLite drops the zone on read; stored values are always UTC.
+        stamp = lambda x: (x if x.tzinfo else x.replace(tzinfo=timezone.utc)).isoformat()
+        return [{"id": x.id, "action": x.action, "record_id": x.record_id, "details": x.details, "user_id": x.user_id, "user_name": names.get(x.user_id), "created_at": stamp(x.created_at)} for x in rows]
 
     @app.post("/api/v1/jobs", status_code=201)
     def create_job(data: dict, db: DB, user: FIN):

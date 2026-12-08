@@ -77,6 +77,8 @@ def invoice_pdf(tenant, doc, contact, balance=None, ticket=False):
             meta.append(p(f"Stage: {JOB_STAGES.get(doc.job_status, doc.job_status)}", "RightMuted"))
     elif getattr(doc, "delivery_date", None):
         meta.append(p(f"Delivery {doc.delivery_date.isoformat()}", "RightMuted"))
+    if doc.payload.get("vat_bill_number"):
+        meta.append(p(f"Physical VAT bill no. {doc.payload['vat_bill_number']}", "RightMuted"))
     head = Table([[seller, meta]], colWidths=[300, 211])
     head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
     story = [head, Spacer(1, 14)]
@@ -151,7 +153,7 @@ def invoice_pdf(tenant, doc, contact, balance=None, ticket=False):
         return buffer.getvalue()
     totals = []
     if doc.payload.get("tax") and float(doc.payload.get("tax") or 0):
-        totals += [["Subtotal", amt(doc.payload.get("net", 0))], ["Tax", amt(doc.payload.get("tax", 0))]]
+        totals += [["Subtotal", amt(doc.payload.get("net", 0))], ["VAT 13%", amt(doc.payload.get("tax", 0))]]
     totals.append(["Total (NPR)", amt(doc.total)])
     if balance is not None:
         paid = doc.total - balance
@@ -160,6 +162,8 @@ def invoice_pdf(tenant, doc, contact, balance=None, ticket=False):
     ttable = Table(trows, colWidths=[110, 120], hAlign="RIGHT")
     ttable.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.7, rule), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)] + [("LINEABOVE", (0, i), (-1, i), 0.7, ink) for i, r in enumerate(totals) if r[0] == "Balance due"]))
     story += [ttable, Spacer(1, 16)]
+    if doc.payload.get("prices_include_vat") and float(doc.payload.get("tax") or 0):
+        story += [p("Prices include 13% VAT.", "SmallMuted"), Spacer(1, 10)]
     if doc.payload.get("notes"):
         story += [p("Notes", "Label"), p(doc.payload["notes"]), Spacer(1, 10)]
     if getattr(tenant, "invoice_note", ""):
