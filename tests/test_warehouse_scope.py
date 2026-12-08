@@ -3,7 +3,8 @@ import uuid
 import pytest
 from api import models as m
 from sqlalchemy import text
-from tests.test_warehouse_books import draft, try_post, sale, two_warehouses  # noqa: F401  (fixture)
+from api.worker import run_one
+from tests.test_warehouse_books import draft, post, try_post, sale, two_warehouses  # noqa: F401  (fixture)
 
 PASSWORD = "Scope-password-2026!"
 
@@ -173,3 +174,46 @@ def test_staff_aging_and_journals_stay_in_their_warehouse(client, books):
     sign_in(client, "viewer@test.np")
     journals = client.get("/api/v1/journals").json()
     assert journals and w["ktm_sale"]["id"] not in {x["document_id"] for x in journals}
+
+
+def test_staff_cannot_reverse_or_allocate_in_other_warehouse(client, books):
+    w = books
+    ktm_receipt = post(client, {"kind": "receipt", "date": w["date"], "warehouse_id": w["ktm"], "contact_id": w["customer"], "amount": "100", "account": "1000"})
+    pkr_receipt = post(client, {"kind": "receipt", "date": w["date"], "warehouse_id": w["pkr"], "contact_id": w["customer"], "amount": "100", "account": "1000"})
+    add_member(client, "Sales", "sales@test.np", w["pkr"])
+    sign_in(client, "sales@test.np")
+    key = {"Idempotency-Key": str(uuid.uuid4())}
+    assert client.post(f"/api/v1/documents/{ktm_receipt['id']}/reverse", headers=key).status_code == 404
+    assert client.post(f"/api/v1/payments/{ktm_receipt['id']}/allocate", json={"allocations": [{"document_id": w["pkr_sale"]["id"], "amount": "50"}]}).status_code == 404
+    assert client.post(f"/api/v1/payments/{pkr_receipt['id']}/allocate", json={"allocations": [{"document_id": w["ktm_sale"]["id"], "amount": "50"}]}).status_code == 404
+
+
+@pytest.mark.parametrize("role", ["Owner", "Accountant"])
+def test_owner_and_accountant_are_never_limited(client, books, role):
+    w = books
+    member = add_member(client, role, "boss@test.np", w["pkr"])
+    sign_in(client, "boss@test.np")
+    assert {d["warehouse_id"] for d in client.get("/api/v1/documents").json()} >= {w["pkr"], w["ktm"]}
+    kathmandu = client.get(f"/api/v1/documents?warehouse={w['ktm']}").json()
+    assert kathmandu and {d["warehouse_id"] for d in kathmandu} == {w["ktm"]}
+    assert client.get(f"/api/v1/documents/{w['ktm_sale']['id']}").status_code == 200
+    assert member
+
+
+def test_viewer_cannot_get_other_warehouse_pdf_through_a_job(client, books):
+    w = books
+    member = add_member(client, "Viewer", "viewer@test.np", w["pkr"])
+    owner_job = client.post("/api/v1/jobs", json={"kind": "pdf", "document_id": w["ktm_sale"]["id"]}).json()
+    sign_in(client, "viewer@test.np")
+    assert client.post("/api/v1/jobs", json={"kind": "pdf", "document_id": w["ktm_sale"]["id"]}).status_code == 404
+    assert client.get(f"/api/v1/jobs/{owner_job['id']}").status_code == 404
+    own = client.post("/api/v1/jobs", json={"kind": "pdf", "document_id": w["pkr_sale"]["id"]})
+    assert own.status_code == 201
+    # Moved to Kathmandu before the worker runs: the Pokhara PDF is no longer theirs to see.
+    as_owner(client)
+    client.patch(f"/api/v1/users/{member}", json={"warehouse_id": w["ktm"]})
+    while run_one(client.app.state.session_factory):
+        pass
+    with client.app.state.session_factory() as db:
+        job = db.get(m.Job, own.json()["id"])
+        assert job.status == "failed" and "pdf_base64" not in (job.result or {})

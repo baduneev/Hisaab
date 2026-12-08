@@ -912,7 +912,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if kind not in {"insights", "pdf", "import"}:
             raise HTTPException(422, "Choose insights, pdf, or import")
         if kind == "pdf":
-            a.owned(db, m.Document, data.get("document_id"), user.tenant_id)
+            sc.readable(db, user, data.get("document_id"))
         if kind == "import":
             require(user, FINANCE)
             a.owned(db, m.ImportBatch, data.get("batch_id"), user.tenant_id)
@@ -924,6 +924,11 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.get("/api/v1/jobs/{job_id}")
     def job_status(job_id: str, db: DB, user: FIN):
         job = a.owned(db, m.Job, job_id, user.tenant_id)
+        if sc.assigned(user) and job.created_by != user.id:
+            raise HTTPException(404, "Record was not found in your company")
+        if job.kind == "pdf" and job.payload.get("document_id"):
+            # Its result is the whole PDF: only for someone who may still see the document.
+            sc.readable(db, user, job.payload["document_id"])
         return {"id": job.id, "kind": job.kind, "status": job.status, "result": job.result, "attempts": job.attempts}
 
     dist = Path(__file__).parent.parent / "dist"
