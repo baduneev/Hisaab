@@ -35,8 +35,8 @@ def old_books(client, trading):
     ktm_sale = post(client, {"kind": "sale", "date": day, "warehouse_id": kathmandu, "contact_id": customer, "lines": [{"product_id": product, "quantity": "3", "unit_price": "1500"}]})
     pkr_sale = post(client, {"kind": "sale", "date": day, "warehouse_id": pokhara, "contact_id": customer, "lines": [{"product_id": product, "quantity": "2", "unit_price": "1500"}]})
     allocated = post(client, {"kind": "receipt", "date": day, "contact_id": customer, "amount": "2000", "account": "1000", "allocations": [{"document_id": pkr_sale["id"], "amount": "2000"}]})
-    unallocated = post(client, {"kind": "receipt", "date": day, "contact_id": customer, "amount": "700", "account": "1010"})
-    expense = post(client, {"kind": "expense", "date": day, "amount": "450", "account": "1000", "expense_account": "6200"})
+    unallocated = post(client, {"kind": "receipt", "date": day, "warehouse_id": kathmandu, "contact_id": customer, "amount": "700", "account": "1010"})
+    expense = post(client, {"kind": "expense", "date": day, "warehouse_id": kathmandu, "amount": "450", "account": "1000", "expense_account": "6200"})
     engine = client.app.state.engine
     with client.app.state.session_factory() as db:
         tid = db.scalar(select(m.Warehouse.tenant_id).where(m.Warehouse.id == kathmandu))

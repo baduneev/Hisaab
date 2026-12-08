@@ -131,6 +131,8 @@ class Entry(Input):
     debit: Money = Decimal("0")
     credit: Money = Decimal("0")
     contact_id: str | None = None
+    # Advanced journals: the warehouse whose books this line goes in. Empty means the form's warehouse.
+    warehouse_id: str | None = None
 
 
 class AllocationIn(Input):
