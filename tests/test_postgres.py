@@ -46,7 +46,7 @@ def test_database_rejects_unbalanced_direct_entry(client, trading):
     with pytest.raises(DBAPIError):
         with client.app.state.engine.begin() as conn:
             journal = conn.execute(text("SELECT id,tenant_id FROM journals WHERE document_id=:id"), {"id":doc["id"]}).first()
-            conn.execute(text("INSERT INTO ledger_lines (id,tenant_id,journal_id,account,debit,credit) VALUES ('bad-entry',:tenant,:journal,'1000',1,0)"), {"tenant":journal.tenant_id,"journal":journal.id})
+            conn.execute(text("INSERT INTO ledger_lines (id,tenant_id,journal_id,account,debit,credit,warehouse_id) VALUES ('bad-entry',:tenant,:journal,'1000',1,0,:warehouse)"), {"tenant":journal.tenant_id,"journal":journal.id,"warehouse":trading["warehouse"]})
 
 
 def test_database_rejects_balanced_append_to_posted_journal(client, trading):
@@ -54,7 +54,7 @@ def test_database_rejects_balanced_append_to_posted_journal(client, trading):
     with pytest.raises(DBAPIError):
         with client.app.state.engine.begin() as conn:
             journal=conn.execute(text("SELECT id,tenant_id FROM journals WHERE document_id=:id"),{"id":doc["id"]}).first()
-            conn.execute(text("INSERT INTO ledger_lines (id,tenant_id,journal_id,account,debit,credit) VALUES ('append-debit',:tenant,:journal,'1000',1,0), ('append-credit',:tenant,:journal,'3000',0,1)"),{"tenant":journal.tenant_id,"journal":journal.id})
+            conn.execute(text("INSERT INTO ledger_lines (id,tenant_id,journal_id,account,debit,credit,warehouse_id) VALUES ('append-debit',:tenant,:journal,'1000',1,0,:warehouse), ('append-credit',:tenant,:journal,'3000',0,1,:warehouse)"),{"tenant":journal.tenant_id,"journal":journal.id,"warehouse":trading["warehouse"]})
 
 
 def test_posted_document_allows_only_job_fields_to_change(client, trading):

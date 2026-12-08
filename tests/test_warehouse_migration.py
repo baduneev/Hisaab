@@ -47,18 +47,13 @@ def old_books(client, trading):
         with Operations.context(MigrationContext.configure(conn)) as op:
             with op.batch_alter_table("ledger_lines", table_args=migration.LINE_CHECKS) as batch:
                 batch.alter_column("warehouse_id", existing_type=sa.String(36), nullable=True)
-        guarded = ("documents", "journals", "ledger_lines")
-        if conn.dialect.name == "postgresql":
-            for table in guarded:
-                conn.execute(sa.text(f"ALTER TABLE {table} DISABLE TRIGGER immutable_guard"))
+        migration._guards(conn, False)
         conn.execute(sa.text("UPDATE ledger_lines SET warehouse_id=NULL"))
         conn.execute(sa.text("UPDATE documents SET warehouse_id=NULL WHERE kind IN ('receipt','expense')"))
         old = sa.select(m.Journal.id).where(m.Journal.document_id == transfer["id"])
         conn.execute(sa.delete(m.LedgerLine).where(m.LedgerLine.journal_id.in_(old)))
         conn.execute(sa.delete(m.Journal).where(m.Journal.document_id == transfer["id"]))
-        if conn.dialect.name == "postgresql":
-            for table in guarded:
-                conn.execute(sa.text(f"ALTER TABLE {table} ENABLE TRIGGER immutable_guard"))
+        # backfill() turns the guards back on when it is done.
         migration.backfill(conn)
     return {"client": client, "tid": tid, "before": before, "kathmandu": kathmandu, "pokhara": pokhara, "transfer": transfer,
             "ktm_sale": ktm_sale, "pkr_sale": pkr_sale, "allocated": allocated, "unallocated": unallocated, "expense": expense}

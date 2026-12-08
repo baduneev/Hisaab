@@ -164,18 +164,14 @@ def upgrade():
 
 def downgrade():
     connection = op.get_bind()
-    if connection.dialect.name == "postgresql":
-        for table in ("journals", "ledger_lines"):
-            connection.execute(sa.text(f"ALTER TABLE {table} DISABLE TRIGGER immutable_guard"))
+    _guards(connection, False)
     made = (sa.select(journals.c.id).select_from(journals.join(documents, documents.c.id == journals.c.document_id))
             .where(documents.c.kind == "transfer", journals.c.description.like(TRANSFER_DESCRIPTION + "%")))
     ids = connection.execute(made).scalars().all()
     if ids:
         connection.execute(ledger_lines.delete().where(ledger_lines.c.journal_id.in_(ids)))
         connection.execute(journals.delete().where(journals.c.id.in_(ids)))
-    if connection.dialect.name == "postgresql":
-        for table in ("journals", "ledger_lines"):
-            connection.execute(sa.text(f"ALTER TABLE {table} ENABLE TRIGGER immutable_guard"))
+    _guards(connection, True)
     indexes = {i["name"] for i in sa.inspect(connection).get_indexes("ledger_lines")}
     with op.batch_alter_table("ledger_lines", table_args=LINE_CHECKS) as batch:
         if "ix_ledger_lines_warehouse_id" in indexes:
