@@ -36,6 +36,10 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      # The API serves dist/ only if it exists at startup, so start one after the build for the contrast audit.
+      - run: uvicorn api.main:app --host 127.0.0.1 --port 8009 > api-ui.log 2>&1 &
+      - run: for i in $(seq 30); do curl -sf http://127.0.0.1:8009/new/sale >/dev/null && break; sleep 1; done
+      - run: node scripts/contrast-audit.mjs http://127.0.0.1:8009
       - run: python scripts/check_books.py
       - uses: actions/upload-artifact@v4
         if: failure()

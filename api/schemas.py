@@ -68,6 +68,31 @@ class ContactIn(Input):
     credit_days: int = Field(default=30, ge=0, le=365)
 
 
+class PriceTier(Input):
+    min_quantity: Quantity
+    unit_price: Money
+
+
+class Pricing(Input):
+    """A price rule the invoice form applies; staff can still change the price on the line."""
+    method: Literal["area", "tiers"]
+    area_unit: Literal["sqft", "sqm"] = "sqft"
+    tiers: list[PriceTier] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.method == "tiers":
+            if not self.tiers:
+                raise ValueError("Add at least one quantity price")
+            quantities = [x.min_quantity for x in self.tiers]
+            if len(set(quantities)) != len(quantities):
+                raise ValueError("Each quantity price needs a different starting quantity")
+            self.tiers = sorted(self.tiers, key=lambda x: x.min_quantity)
+        else:
+            self.tiers = []
+        return self
+
+
 class ProductIn(Input):
     name: str = Field(min_length=2, max_length=180)
     sku: str = Field(min_length=1, max_length=60)
@@ -77,6 +102,12 @@ class ProductIn(Input):
     pack_size: Quantity = Decimal("1")
     sale_price: Money = Decimal("0")
     reorder_level: Annotated[Decimal, Field(ge=0, le=999999999, decimal_places=4)] = Decimal("0")
+    track_stock: bool = True
+    pricing: Pricing | None = None
+
+    def columns(self):
+        """Values for the products table; the price rule is stored as plain JSON."""
+        return {**self.model_dump(), "pricing": self.pricing.model_dump(mode="json") if self.pricing else None}
 
 
 class WarehouseIn(Input):
@@ -91,6 +122,8 @@ class Item(Input):
     discount: Money = Decimal("0")
     tax_rate: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)] = Decimal("0")
     unit: Literal["base", "pack"] = "base"
+    # Free text printed under the item: job details such as "500 cards, 2-colour, matte".
+    description: str = Field(default="", max_length=300)
 
 
 class Entry(Input):
@@ -133,6 +166,15 @@ class DocumentIn(Input):
         return self
 
 
+JobStatus = Literal["received", "designing", "printing", "ready", "delivered", "cancelled"]
+
+
+class JobIn(BaseModel):
+    """Set or clear job tracking on a sales order or invoice. Does not touch the books."""
+    status: JobStatus | None
+    delivery_date: date | None = None
+
+
 class DocumentOut(BaseModel):
     id: str
     kind: Kind
@@ -148,6 +190,10 @@ class DocumentOut(BaseModel):
     outstanding: str
     payload: dict
     version: int
+    job_status: str | None = None
+    converted_to: dict | None = None
+    advance_paid: str | None = None
+    delivery_date: str | None = None
     created_at: str
     posted_at: str | None
 
@@ -156,7 +202,14 @@ class CompanyIn(Input):
     name: str = Field(min_length=2, max_length=180)
     pan: str = Field(default="", pattern=r"^(\d{9})?$")
     address: str = Field(default="", max_length=300)
+    phone: str = Field(default="", max_length=40)
+    email: str = Field(default="", max_length=254)
+    invoice_note: str = Field(default="", max_length=600)
     vat_registered: bool = False
+
+
+class AccountingStyleIn(Input):
+    advanced: bool
 
 
 class ImportIn(Input):

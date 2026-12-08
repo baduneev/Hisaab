@@ -186,6 +186,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/company/accounting-style": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Accounting Style */
+        put: operations["accounting_style_api_v1_company_accounting_style_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -328,6 +345,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Product */
+        put: operations["update_product_api_v1_products__product_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/warehouses": {
         parameters: {
             query?: never;
@@ -450,6 +484,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{doc_id}/job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Job */
+        put: operations["set_job_api_v1_documents__doc_id__job_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{doc_id}/pdf": {
         parameters: {
             query?: never;
@@ -459,6 +510,26 @@ export interface paths {
         };
         /** Pdf */
         get: operations["pdf_api_v1_documents__doc_id__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{doc_id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Ticket
+         * @description A job ticket for the production floor: items and job details, no prices.
+         */
+        get: operations["job_ticket_api_v1_documents__doc_id__ticket_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -866,6 +937,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountingStyleIn */
+        AccountingStyleIn: {
+            /** Advanced */
+            advanced: boolean;
+        };
         /** AllocateIn */
         AllocateIn: {
             /** Allocations */
@@ -914,6 +990,21 @@ export interface components {
              * @default
              */
             address: string;
+            /**
+             * Phone
+             * @default
+             */
+            phone: string;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+            /**
+             * Invoice Note
+             * @default
+             */
+            invoice_note: string;
             /**
              * Vat Registered
              * @default false
@@ -1057,6 +1148,16 @@ export interface components {
             };
             /** Version */
             version: number;
+            /** Job Status */
+            job_status?: string | null;
+            /** Converted To */
+            converted_to?: {
+                [key: string]: unknown;
+            } | null;
+            /** Advance Paid */
+            advance_paid?: string | null;
+            /** Delivery Date */
+            delivery_date?: string | null;
             /** Created At */
             created_at: string;
             /** Posted At */
@@ -1121,6 +1222,21 @@ export interface components {
              * @enum {string}
              */
             unit: "base" | "pack";
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+        };
+        /**
+         * JobIn
+         * @description Set or clear job tracking on a sales order or invoice. Does not touch the books.
+         */
+        JobIn: {
+            /** Status */
+            status: ("received" | "designing" | "printing" | "ready" | "delivered" | "cancelled") | null;
+            /** Delivery Date */
+            delivery_date?: string | null;
         };
         /** LockIn */
         LockIn: {
@@ -1153,6 +1269,32 @@ export interface components {
         PasswordReset: {
             /** Password */
             password: string;
+        };
+        /** PriceTier */
+        PriceTier: {
+            /** Min Quantity */
+            min_quantity: number | string;
+            /** Unit Price */
+            unit_price: number | string;
+        };
+        /**
+         * Pricing
+         * @description A price rule the invoice form applies; staff can still change the price on the line.
+         */
+        Pricing: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "area" | "tiers";
+            /**
+             * Area Unit
+             * @default sqft
+             * @enum {string}
+             */
+            area_unit: "sqft" | "sqm";
+            /** Tiers */
+            tiers?: components["schemas"]["PriceTier"][];
         };
         /** ProductIn */
         ProductIn: {
@@ -1190,6 +1332,12 @@ export interface components {
              * @default 0
              */
             reorder_level: number | string;
+            /**
+             * Track Stock
+             * @default true
+             */
+            track_stock: boolean;
+            pricing?: components["schemas"]["Pricing"] | null;
         };
         /** Register */
         Register: {
@@ -1570,6 +1718,39 @@ export interface operations {
             };
         };
     };
+    accounting_style_api_v1_company_accounting_style_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountingStyleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     users_api_v1_users_get: {
         parameters: {
             query?: never;
@@ -1865,6 +2046,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_product_api_v1_products__product_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2192,9 +2408,79 @@ export interface operations {
             };
         };
     };
-    pdf_api_v1_documents__doc_id__pdf_get: {
+    set_job_api_v1_documents__doc_id__job_put: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pdf_api_v1_documents__doc_id__pdf_get: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_ticket_api_v1_documents__doc_id__ticket_get: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
             header?: never;
             path: {
                 doc_id: string;

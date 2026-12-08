@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, CheckConstraint, create_engine, event
+from sqlalchemy import false, true, Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, CheckConstraint, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -23,11 +23,16 @@ class Tenant(Base):
     name: Mapped[str] = mapped_column(String(180))
     pan: Mapped[str] = mapped_column(String(20), default="")
     address: Mapped[str] = mapped_column(String(300), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    email: Mapped[str] = mapped_column(String(254), default="", server_default="")
+    invoice_note: Mapped[str] = mapped_column(String(600), default="", server_default="")
     vat_registered: Mapped[bool] = mapped_column(Boolean, default=False)
     locked_through: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_stock_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     sequences: Mapped[dict] = mapped_column(JSON, default=dict)
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Off by default: retailers see simple accounting; firms with an accountant switch this on.
+    advanced_accounting: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -101,6 +106,12 @@ class Product(Base):
     pack_size: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=1)
     sale_price: Mapped[Decimal] = mapped_column(Numeric(20, 2), default=0)
     reorder_level: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=0)
+    # False for services and made-to-order work (printing jobs, design, delivery): sold at a price
+    # set per invoice, never held in stock, so no stock check or cost of goods applies.
+    track_stock: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # How invoices suggest a price: None (fixed sale_price), {"method": "area", "area_unit": "sqft"}
+    # (sale_price is the rate per square unit) or {"method": "tiers", "tiers": [...]} (unit price by quantity).
+    pricing: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class Document(Base):
@@ -122,6 +133,9 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # Job tracking for made-to-order work (print jobs, tailoring, repairs): received -> ... -> delivered.
+    job_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class Stock(Base):

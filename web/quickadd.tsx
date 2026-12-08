@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Plus, UserRound, X } from 'lucide-react';
-import { send, type Contact, type Product } from './api';
+import { Plus, Search, UserRound, X } from 'lucide-react';
+import { npr, num, send, type Contact, type Product } from './api';
 import { useApp } from './context';
 import { Button, ErrorNotice, Field, Select } from './components';
 
@@ -20,24 +20,29 @@ export function ContactPicker({ value, onChange, contacts, customer, walkIn, lab
 }) {
   const { t, me } = useApp(); const cache = useQueryClient();
   const [adding, setAdding] = useState(false);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const defaulted = useRef(false);
+  const current = useRef(value); current.current = value;
 
-  async function create(path: string, body?: unknown) {
+  async function create(path: string, body?: unknown, onlyIfEmpty = false) {
     setBusy(true); setError(null);
     try {
       const contact = await send<Contact>(path, body);
       cache.setQueryData<Contact[]>([me.tenant_id, '/contacts'], list => list && !list.some(c => c.id === contact.id) ? [...list, contact] : list);
       cache.invalidateQueries({ queryKey: [me.tenant_id, '/contacts'] });
-      onChange(contact.id); setAdding(false); setName('');
+      // The walk-in default loads in the background; never replace a customer picked meanwhile.
+      if (!onlyIfEmpty || !current.current) onChange(contact.id);
+      setAdding(false); setName(''); setPhone(''); setEmail('');
     } catch (failure) { setError(failure); } finally { setBusy(false); }
   }
-  const addNamed = () => { if (name.trim().length >= 2) create('/contacts', { name: name.trim(), kind: customer ? 'customer' : 'supplier', credit_days: customer ? 0 : 30 }); };
+  const addNamed = () => {
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError(new Error(t('Check the email address, or leave it blank.', 'इमेल ठेगाना जाँच गर्नुहोस् वा खाली छोड्नुहोस्।'))); return; }
+    if (name.trim().length >= 2) create('/contacts', { name: name.trim(), phone: phone.trim(), email: email.trim(), kind: customer ? 'customer' : 'supplier', credit_days: customer ? 0 : 30 }); };
 
   // New sales start on the walk-in customer, so a quick counter sale needs no customer step at all.
-  useEffect(() => { if (walkIn && !value && !defaulted.current) { defaulted.current = true; create('/contacts/walk-in'); } }, [walkIn, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (walkIn && !value && !defaulted.current) { defaulted.current = true; const known = contacts.find(c => c.name === WALK_IN); if (known) onChange(known.id); else create('/contacts/walk-in', undefined, true); } }, [walkIn, value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hasWalkIn = contacts.some(c => c.name === WALK_IN);
   return <div className="contact-picker">
@@ -56,7 +61,11 @@ export function ContactPicker({ value, onChange, contacts, customer, walkIn, lab
     {adding && <div className="quick-add" role="group" aria-label={customer ? 'New customer' : 'New supplier'}>
       <UserRound size={18} aria-hidden="true"/>
       <Field label={customer ? t('Customer name', 'ग्राहकको नाम') : t('Supplier name', 'आपूर्तिकर्ताको नाम')} value={name} autoFocus minLength={2} maxLength={180} autoComplete="off"
-        hint={t('Only the name is needed. Add phone or PAN later from Contacts.', 'नाम मात्र पुग्छ। फोन वा प्यान पछि थप्न सकिन्छ।')} onChange={e => setName(e.target.value)} onKeyDown={enterTo(addNamed)}/>
+        hint={t('Only the name is required.', 'नाम मात्र अनिवार्य छ।')} onChange={e => setName(e.target.value)} onKeyDown={enterTo(addNamed)}/>
+      <div className="quick-contact-extra">
+        <Field label={t('Phone (optional)', 'फोन (ऐच्छिक)')} type="tel" inputMode="tel" autoComplete="off" maxLength={40} value={phone} onChange={e => setPhone(e.target.value)} onKeyDown={enterTo(addNamed)}/>
+        <Field label={t('Email (optional)', 'इमेल (ऐच्छिक)')} type="email" inputMode="email" autoComplete="off" maxLength={254} value={email} onChange={e => setEmail(e.target.value)} onKeyDown={enterTo(addNamed)}/>
+      </div>
       <div className="quick-add-actions">
         <Button type="button" busy={busy} disabled={name.trim().length < 2} onClick={addNamed}><Plus size={15}/>{t('Add', 'थप्नुहोस्')}</Button>
         <button type="button" className="icon-button" aria-label="Cancel" onClick={() => { setAdding(false); setName(''); setError(null); }}><X size={16}/></button>
@@ -68,20 +77,24 @@ export function ContactPicker({ value, onChange, contacts, customer, walkIn, lab
 }
 
 /** "+ New product" inside an invoice line: name and price now, the rest from Inventory later. */
-export function QuickProduct({ onCreated, onCancel, priced, warehouseId }: { onCreated: (p: Product) => void; onCancel: () => void; priced: boolean; warehouseId: string }) {
+export function QuickProduct({ onCreated, onCancel, priced, warehouseId, initialName = '' }: { onCreated: (p: Product) => void; onCancel: () => void; priced: boolean; warehouseId: string; initialName?: string }) {
   const { t, me } = useApp(); const cache = useQueryClient();
-  const [name, setName] = useState(''); const [price, setPrice] = useState(''); const [unit, setUnit] = useState('piece');
+  const [name, setName] = useState(initialName); const [price, setPrice] = useState(''); const [unit, setUnit] = useState('piece');
+  // Printing jobs, design work and delivery are services: priced per invoice, never stocked.
+  const [service, setService] = useState(false);
   const [stock, setStock] = useState(''); const [cost, setCost] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null);
   async function add() {
     if (name.trim().length < 2) return;
+    // Stock on the shelf needs a cost, or the books cannot value it.
+    if (!service && Number(stock) > 0 && !(Number(cost) > 0)) { setError(new Error(t('Enter the cost price for the stock on hand.', 'मौज्दातको लागत मूल्य लेख्नुहोस्।'))); return; }
     setBusy(true); setError(null);
     // A readable, unique code: first letters of the name plus a short time stamp.
     const sku = (name.trim().split(/\s+/).map(w => w[0]).join('').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 4) || 'P') + '-' + Date.now().toString(36).slice(-5).toUpperCase();
     try {
-      const product = await send<Product>('/products', { name: name.trim(), sku, unit: unit.trim() || 'piece', sale_price: priced && price ? price : '0' });
+      const product = await send<Product>('/products', { name: name.trim(), sku, unit: unit.trim() || (service ? 'job' : 'piece'), sale_price: priced && price ? price : '0', track_stock: !service });
       // Stock already on the shelf is recorded as opening stock, so the sale can be posted at a known cost.
-      if (Number(stock) > 0 && warehouseId) {
+      if (!service && Number(stock) > 0 && warehouseId) {
         const opening = await send<{ id: string }>('/documents', { kind: 'opening_stock', date: me.today, warehouse_id: warehouseId, lines: [{ product_id: product.id, quantity: stock, unit_price: cost || '0' }] });
         await send(`/documents/${opening.id}/post`, undefined, { 'Idempotency-Key': crypto.randomUUID() });
         cache.invalidateQueries({ queryKey: [me.tenant_id] });
@@ -93,15 +106,84 @@ export function QuickProduct({ onCreated, onCancel, priced, warehouseId }: { onC
   }
   return <div className="quick-add quick-product" role="group" aria-label="New product">
     <Field label={t('Product name', 'वस्तुको नाम')} value={name} autoFocus minLength={2} maxLength={180} autoComplete="off" onChange={e => setName(e.target.value)} onKeyDown={enterTo(add)}/>
-    {priced && <Field label={t('Selling price (Rs.)', 'बिक्री मूल्य (रु.)')} type="number" min="0" step="0.01" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} onKeyDown={enterTo(add)}/>}
+    {priced && <Field label={t('Selling price (Rs.)', 'बिक्री मूल्य (रु.)')} type="number" min="0" step="any" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} onKeyDown={enterTo(add)}/>}
     <Field label={t('Unit', 'एकाइ')} value={unit} maxLength={30} onChange={e => setUnit(e.target.value)} onKeyDown={enterTo(add)}/>
-    <Field label={t('Stock on hand', 'हातमा रहेको मौज्दात')} type="number" min="0" step="any" inputMode="decimal" value={stock} placeholder="0" onChange={e => setStock(e.target.value)} onKeyDown={enterTo(add)}/>
-    <Field label={t('Cost price (Rs.)', 'लागत मूल्य (रु.)')} type="number" min="0" step="0.01" inputMode="decimal" value={cost} disabled={!(Number(stock) > 0)} onChange={e => setCost(e.target.value)} onKeyDown={enterTo(add)}/>
-    <p className="quick-add-note">{t('Stock on hand is recorded as opening stock so this sale can be posted. Leave it at 0 if you will receive the stock through a purchase.', 'हातमा रहेको मौज्दात सुरुको मौज्दातको रूपमा राखिन्छ।')}</p>
+    <label className="check-row quick-service"><input type="checkbox" checked={service} onChange={e => { setService(e.target.checked); if (e.target.checked && unit === 'piece') setUnit('job'); if (!e.target.checked && unit === 'job') setUnit('piece'); }}/><span><strong>{t('Service or made-to-order', 'सेवा वा अर्डर अनुसार')}</strong> {t('No stock is kept; set the price on each invoice (printing jobs, design, delivery).', 'मौज्दात राखिँदैन; हरेक बीजकमा मूल्य राख्नुहोस्।')}</span></label>
+    {!service && <>    <Field label={t('Stock on hand', 'हातमा रहेको मौज्दात')} type="number" min="0" step="any" inputMode="decimal" value={stock} placeholder="0" onChange={e => setStock(e.target.value)} onKeyDown={enterTo(add)}/>
+    <Field label={t('Cost price (Rs.)', 'लागत मूल्य (रु.)')} type="number" min="0" step="any" inputMode="decimal" value={cost} disabled={!(Number(stock) > 0)} required={Number(stock) > 0} onChange={e => setCost(e.target.value)} onKeyDown={enterTo(add)}/>
+    <p className="quick-add-note">{t('Stock on hand is recorded as opening stock so this sale can be posted. Leave it at 0 if you will receive the stock through a purchase.', 'हातमा रहेको मौज्दात सुरुको मौज्दातको रूपमा राखिन्छ।')}</p></>}
     <div className="quick-add-actions">
       <Button type="button" busy={busy} disabled={name.trim().length < 2} onClick={add}><Plus size={15}/>{t('Add product', 'वस्तु थप्नुहोस्')}</Button>
       <button type="button" className="icon-button" aria-label="Cancel new product" onClick={onCancel}><X size={16}/></button>
     </div>
     <ErrorNotice error={error}/>
+  </div>;
+}
+
+type ProductOption = Product & { track_stock?: boolean };
+
+/** Ranks a product against what was typed: name starts first, then word starts, code and name matches. */
+function score(p: ProductOption, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return 1;
+  const name = p.name.toLowerCase(), sku = (p.sku || '').toLowerCase(), cat = (p.category || '').toLowerCase();
+  const words = q.split(/\s+/);
+  if (!words.every(w => name.includes(w) || sku.includes(w) || cat.includes(w))) return 0;
+  return (name.startsWith(q) ? 100 : 0) + (name.split(/\s+/).some(w => w.startsWith(words[0])) ? 40 : 0) + (sku.startsWith(q) ? 30 : 0) + (name.includes(q) ? 20 : 0) + 1;
+}
+
+/**
+ * Search-as-you-type product picker for invoice lines, like a prescription drug search:
+ * type a few letters of the name or code, arrow to the match, press Enter. Each result shows
+ * price and stock, and the last row creates a new product from what was typed.
+ */
+export function ProductPicker({ label, products, value, stock, usedIds, canCreate, onSelect, onCreate }: {
+  label: string; products: ProductOption[]; value: string; stock: Record<string, number>; usedIds: string[];
+  canCreate: boolean; onSelect: (p: ProductOption) => void; onCreate: (name: string) => void;
+}) {
+  const { t } = useApp(); const id = useId();
+  const selected = products.find(p => p.id === value);
+  const [query, setQuery] = useState(''); const [open, setOpen] = useState(false); const [active, setActive] = useState(0);
+  const results = useMemo(() => products.map(p => [p, score(p, query)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name)).slice(0, 8).map(([p]) => p), [products, query]);
+  const createRow = canCreate && query.trim().length >= 2 && !products.some(p => [p.name, p.sku || ''].some(v => v.toLowerCase() === query.trim().toLowerCase()));
+  const count = results.length + (createRow ? 1 : 0);
+  useEffect(() => { setActive(0); }, [query]);
+  function choose(index: number) {
+    if (index < results.length) { onSelect(results[index]); setQuery(''); setOpen(false); }
+    else if (createRow) { onCreate(query.trim()); setQuery(''); setOpen(false); }
+  }
+  function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive(a => Math.min(a + 1, Math.max(count - 1, 0))); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(a - 1, 0)); }
+    else if (e.key === 'Enter') { if (open && count) { e.preventDefault(); choose(active); } }
+    else if (e.key === 'Escape') { setOpen(false); setQuery(''); }
+  }
+  const badge = (p: ProductOption) => p.track_stock === false
+    ? <span className="pick-badge service">{t('Service', 'सेवा')}</span>
+    : (stock[p.id] ?? 0) > 0 ? <span className="pick-badge in">{num(stock[p.id])} {p.unit}</span> : <span className="pick-badge out">{t('No stock', 'मौज्दात छैन')}</span>;
+  return <div className="field product-picker">
+    <label htmlFor={id}>{label}</label>
+    <div className="pick-input">
+      <Search size={16} aria-hidden="true"/>
+      <input id={id} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" spellCheck={false}
+        aria-activedescendant={open && count ? `${id}-opt-${active}` : undefined}
+        placeholder={selected ? '' : t('Type product name or code…', 'वस्तुको नाम वा कोड लेख्नुहोस्…')}
+        value={open || !selected ? query : selected.name}
+        onFocus={() => { setOpen(true); setQuery(''); }} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={e => { setQuery(e.target.value); setOpen(true); }} onKeyDown={onKey}/>
+      {selected && !open && badge(selected)}
+    </div>
+    {/* Hidden required input keeps the browser's "fill this in" check for an empty line. */}
+    <input className="pick-required" tabIndex={-1} aria-hidden="true" required value={value} onChange={() => undefined}/>
+    {open && <ul className="pick-list" id={`${id}-list`} role="listbox">
+      {results.map((p, i) => <li key={p.id} id={`${id}-opt-${i}`} role="option" aria-selected={i === active} className={i === active ? 'active' : ''} onMouseDown={e => { e.preventDefault(); choose(i); }} onMouseEnter={() => setActive(i)}>
+        <span className="pick-main"><strong>{p.name}</strong><small>{p.sku}{p.category && p.category !== 'General' ? ` · ${p.category}` : ''}{usedIds.includes(p.id) && p.id !== value ? ` · ${t('already on this invoice', 'यो बीजकमा छ')}` : ''}</small></span>
+        <span className="pick-side">{Number(p.sale_price) > 0 && <span className="pick-price">{npr(p.sale_price)}</span>}{badge(p)}</span>
+      </li>)}
+      {createRow && <li id={`${id}-opt-${results.length}`} role="option" aria-selected={active === results.length} className={`pick-create ${active === results.length ? 'active' : ''}`} onMouseDown={e => { e.preventDefault(); choose(results.length); }} onMouseEnter={() => setActive(results.length)}>
+        <Plus size={16}/><span>{t('Create', 'नयाँ बनाउनुहोस्')} “{query.trim()}”</span>
+      </li>}
+      {!count && <li className="pick-empty">{query.trim().length < 2 && canCreate ? t('Keep typing to search or create a product', 'खोज्न वा नयाँ बनाउन लेख्नुहोस्') : t('No matching product', 'मिल्दो वस्तु छैन')}</li>}
+    </ul>}
   </div>;
 }

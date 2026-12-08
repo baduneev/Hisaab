@@ -3,17 +3,25 @@ import { useQuery, type QueryClient } from '@tanstack/react-query';
 import type { Me } from './api';
 import { api } from './api';
 
-type AppContext = { me: Me; language: 'en' | 'ne'; setLanguage: (value: 'en' | 'ne') => void; calendar: 'ad' | 'bs'; setCalendar: (value: 'ad' | 'bs') => void; theme: 'light' | 'dark'; setTheme: (value: 'light' | 'dark') => void; t: (english: string, nepali?: string) => string };
+type AppContext = { me: Me; language: 'en' | 'ne'; setLanguage: (value: 'en' | 'ne') => void; calendar: 'ad' | 'bs'; setCalendar: (value: 'ad' | 'bs') => void; theme: 'light' | 'dark'; themeChoice: ThemeChoice; setTheme: (value: ThemeChoice) => void; t: (english: string, nepali?: string) => string };
+export type ThemeChoice = 'light' | 'dark' | 'system';
+const systemDark = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 const Context = createContext<AppContext | null>(null);
 export function AppProvider({ me, children }: { me: Me; children: ReactNode }) {
   const [language, setLanguage] = useState<'en' | 'ne'>(() => localStorage.getItem('hisaab.language') === 'ne' ? 'ne' : 'en');
   const [calendar, setCalendar] = useState<'ad' | 'bs'>(() => localStorage.getItem('hisaab.calendar') === 'bs' ? 'bs' : 'ad');
   useEffect(() => { localStorage.setItem('hisaab.language', language); document.documentElement.lang = language; }, [language]);
   useEffect(() => { localStorage.setItem('hisaab.calendar', calendar); }, [calendar]);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hisaab.theme', theme); }, [theme]);
-  return <Context.Provider value={{ me, language, setLanguage, calendar, setCalendar, theme, setTheme, t: (en, ne) => language === 'ne' && ne ? ne : en }}>{children}</Context.Provider>;
+  // Light, dark, or follow the device. "system" re-applies when the device setting changes.
+  const [themeChoice, setTheme] = useState<ThemeChoice>(() => { const saved = localStorage.getItem('hisaab.theme'); return saved === 'light' || saved === 'dark' ? saved : 'system'; });
+  const [deviceDark, setDeviceDark] = useState(systemDark);
+  useEffect(() => { if (typeof matchMedia !== 'function') return; const query = matchMedia('(prefers-color-scheme: dark)'); const update = () => setDeviceDark(query.matches); query.addEventListener('change', update); return () => query.removeEventListener('change', update); }, []);
+  const theme = themeChoice === 'system' ? (deviceDark ? 'dark' : 'light') : themeChoice;
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hisaab.theme', themeChoice); }, [theme, themeChoice]);
+  return <Context.Provider value={{ me, language, setLanguage, calendar, setCalendar, theme, themeChoice, setTheme, t: (en, ne) => language === 'ne' && ne ? ne : en }}>{children}</Context.Provider>;
 }
+/** True when the Owner turned on Advanced accounting; simple screens are the default. */
+export function useAdvanced() { return useApp().me.company.advanced_accounting === true; }
 export function useApp() { const value = useContext(Context); if (!value) throw new Error('Missing application session'); return value; }
 /* Refresh company data after a save. A first load still in flight would otherwise be
    reused by invalidateQueries, and its snapshot predates the save; cancel it first. */
