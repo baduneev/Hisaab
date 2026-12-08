@@ -18,7 +18,8 @@ MAX_BILL = D("1000000000000000")
 ACCOUNTS = {
     "1000": ("Cash in hand", "asset"), "1010": ("Bank account", "asset"),
     "1100": ("Accounts receivable", "asset"), "1200": ("Inventory", "asset"),
-    "1300": ("Input VAT", "asset"), "2000": ("Accounts payable", "liability"),
+    "1300": ("Input VAT", "asset"), "1900": ("Between warehouses", "asset"),
+    "2000": ("Accounts payable", "liability"),
     "2100": ("Goods received, not billed", "liability"), "2200": ("Output VAT", "liability"),
     "3000": ("Owner equity / opening balance", "equity"),
     "4000": ("Sales revenue", "income"), "5000": ("Cost of goods sold", "expense"),
@@ -31,6 +32,11 @@ PREFIX = {"sale": "INV", "quotation": "QUO", "purchase_order": "PO", "goods_rece
 
 def money(value):
     return D(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def first_warehouse(db, tenant_id):
+    """The company's first warehouse, in the order the warehouse list shows them."""
+    return db.scalar(select(m.Warehouse.id).where(m.Warehouse.tenant_id == tenant_id).order_by(m.Warehouse.name).limit(1))
 
 
 def owned(db, model, record_id, tenant_id):
@@ -530,8 +536,9 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         journal = m.Journal(tenant_id=tenant.id, document_id=doc.id, date=doc.date, description=f"{doc.number} {data.notes}"[:300])
         db.add(journal)
         db.flush()
+        warehouse_id = doc.warehouse_id or first_warehouse(db, tenant.id)
         for line in financial_lines:
-            db.add(m.LedgerLine(tenant_id=tenant.id, journal_id=journal.id, **line))
+            db.add(m.LedgerLine(tenant_id=tenant.id, journal_id=journal.id, warehouse_id=warehouse_id, **line))
     # Flush all content while draft, then freeze it. Posted-document DB triggers reject later edits.
     db.flush()
     if doc.kind in {"receipt", "payment"}:
