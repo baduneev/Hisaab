@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from sqlalchemy import func, select
 from . import models as m
-from .accounting import ACCOUNTS, ZERO, money, outstanding
+from .accounting import ACCOUNTS, ZERO, money, outstanding_many
 from .calendar import today
 
 
@@ -55,15 +55,15 @@ def contact_balance(db, tenant_id, contact_id, end=None):
 def aging(db, tenant_id, kind="sale", end=None):
     end = end or today()
     docs = db.scalars(select(m.Document).where(m.Document.tenant_id == tenant_id, m.Document.kind == kind, m.Document.status == "posted", m.Document.date <= end).order_by(m.Document.due_date)).all()
+    owed = outstanding_many(db, tenant_id, docs, end)
+    open_docs = [doc for doc in docs if owed[doc.id] > 0]
+    names = dict(db.execute(select(m.Contact.id, m.Contact.name).where(m.Contact.tenant_id == tenant_id, m.Contact.id.in_({doc.contact_id for doc in open_docs}))).all()) if open_docs else {}
     result = []
-    for doc in docs:
-        remaining = outstanding(db, doc, end)
-        if remaining <= 0:
-            continue
-        contact = db.get(m.Contact, doc.contact_id)
+    for doc in open_docs:
+        remaining = owed[doc.id]
         overdue = max(0, (end - (doc.due_date or doc.date)).days)
         bucket = "current" if not overdue else "1–30" if overdue <= 30 else "31–60" if overdue <= 60 else "61–90" if overdue <= 90 else "90+"
-        result.append({"id": doc.id, "number": doc.number, "contact_id": doc.contact_id, "contact_name": contact.name, "date": str(doc.date), "due_date": str(doc.due_date or doc.date), "amount": str(remaining), "days_overdue": overdue, "bucket": bucket, "href": f"/documents/{doc.id}"})
+        result.append({"id": doc.id, "number": doc.number, "contact_id": doc.contact_id, "contact_name": names.get(doc.contact_id), "date": str(doc.date), "due_date": str(doc.due_date or doc.date), "amount": str(remaining), "days_overdue": overdue, "bucket": bucket, "href": f"/documents/{doc.id}"})
     return result
 
 
@@ -80,13 +80,15 @@ def summary(db, tenant_id, start=None, end=None):
     cogs = period_bal["5000"]
     expense = sum((period_bal[code] for code in ["6000", "6100", "6200", "6300"]), ZERO)
     history = defaultdict(lambda: {"sales": ZERO, "cost": ZERO, "cash_in": ZERO, "cash_out": ZERO})
-    bank_in = bank_out = ZERO
+    bank_in = bank_out = vat_collected = ZERO
     for line, journal in ledger_rows(db, tenant_id, end, start):
         key = str(journal.date)
         if line.account == "4000":
             history[key]["sales"] += line.credit - line.debit
         if line.account == "5000":
             history[key]["cost"] += line.debit - line.credit
+        if line.account == "2200":
+            vat_collected += line.credit - line.debit
         if line.account == "1010":
             bank_in += line.debit
             bank_out += line.credit
@@ -101,7 +103,7 @@ def summary(db, tenant_id, start=None, end=None):
     stock_alerts = [{"id": p.id, "name": p.name, "sku": p.sku, "quantity": str(product_stock[p.id]), "reorder_level": str(p.reorder_level), "unit": p.unit, "href": f"/inventory?product={p.id}"} for p in products if p.reorder_level > 0 and product_stock[p.id] <= p.reorder_level]
     last_post = db.scalar(select(m.Document.posted_at).where(m.Document.tenant_id == tenant_id, m.Document.status == "posted").order_by(m.Document.posted_at.desc()).limit(1))
     return {"period": {"start": str(start), "end": str(end)}, "as_of": m.now().isoformat(), "last_posted_at": last_post.isoformat() if last_post else None,
-            "cash": str(money(all_bal["1000"] + all_bal["1010"])), "cash_in_hand": str(money(all_bal["1000"])), "bank": str(money(all_bal["1010"])), "bank_received": str(money(bank_in)), "bank_paid": str(money(bank_out)),
+            "cash": str(money(all_bal["1000"] + all_bal["1010"])), "cash_in_hand": str(money(all_bal["1000"])), "bank": str(money(all_bal["1010"])), "bank_received": str(money(bank_in)), "bank_paid": str(money(bank_out)), "vat_collected": str(money(vat_collected)),
             "sales": str(money(sales)), "cost_of_goods_sold": str(money(cogs)), "gross_profit": str(money(sales - cogs)), "expenses": str(money(expense)), "net_profit": str(money(sales - cogs - expense)),
             "receivables": str(money(all_bal["1100"])), "payables": str(money(-all_bal["2000"])), "inventory_value": str(money(inventory)),
             "overdue": str(money(sum((Decimal(x["amount"]) for x in receivables if x["days_overdue"] > 0), ZERO))),

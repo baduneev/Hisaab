@@ -148,6 +148,12 @@ class DocumentIn(Input):
     reference_id: str | None = None
     tax_invoice: bool = False
     cash_sale: bool = False
+    # Internal VAT (not a tax invoice): typed prices already include 13% VAT.
+    prices_include_vat: bool = False
+    # Number of the physical VAT bill handed to the customer, to match records to paper.
+    vat_bill_number: str = Field(default="", max_length=40)
+    # Money going back the other way: a payment to a customer, or a receipt from a supplier, after a return.
+    refund: bool = False
     lines: list[Item] = Field(default_factory=list, max_length=200)
     entries: list[Entry] = Field(default_factory=list, max_length=200)
     allocations: list[AllocationIn] = Field(default_factory=list, max_length=200)
@@ -193,6 +199,8 @@ class DocumentOut(BaseModel):
     job_status: str | None = None
     converted_to: dict | None = None
     advance_paid: str | None = None
+    # A posted receipt or payment that was undone (for example a bounced cheque) names its reversal journal.
+    reversed_by: str | None = None
     delivery_date: str | None = None
     created_at: str
     posted_at: str | None

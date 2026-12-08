@@ -42,14 +42,16 @@ export default function MoneyFlow() {
   const [shown, setShown] = useState(PAGE);
   const s = summary.data;
   const healthy = !s || (s.checks.journal_balanced && s.checks.inventory_reconciled);
+  const vat = me.company.vat_registered;
   const filters: ['all' | Method, string, string][] = [['all', 'All', 'सबै'], ['cash', 'Cash', 'नगद'], ['qr', 'QR & cheque', 'QR र चेक']];
   return <>
     <PageHeading title={t('Accounting', 'लेखा')} description={t('Money in and out of your shop.', 'तपाईंको पसलमा आएको र गएको पैसा।')} action={['Owner', 'Accountant'].includes(me.role) && <Link className="button" to="/new/expense"><Plus size={17}/>{t('Record expense', 'खर्च लेख्नुहोस्')}</Link>}/>
     {!healthy && <div className="notice warning" role="status">{t('Your books need a check. Ask your accountant, or turn on Advanced accounting in Settings to review.', 'तपाईंको लेखा जाँच्नुपर्छ। लेखापाललाई सोध्नुहोस्, वा सेटिङमा विस्तृत लेखा खोलेर हेर्नुहोस्।')}</div>}
-    <div className="metric-row three money-tiles">
+    <div className={'metric-row money-tiles' + (vat ? '' : ' three')}>
       <div className="metric"><span>{t('Cash in drawer', 'दराजमा नगद')}</span><strong>{npr(s?.cash_in_hand)}</strong><small>{t('Should match your till when you count it', 'गन्दा गल्लासँग मिल्नुपर्छ')}</small></div>
       <div className="metric"><span>{t('QR & cheque', 'QR र चेक')}</span><strong>{npr(s?.bank_received)}</strong><small>{t('received this month', 'यो महिना प्राप्त')}</small><small>{npr(s?.bank_paid)} {t('paid out', 'भुक्तानी गरियो')}</small><small className="money-source">{t('From payments recorded in Hisaab', 'हिसाबमा लेखिएका भुक्तानीबाट')}</small></div>
       <div className="metric"><span>{t('Spent this month', 'यो महिनाको खर्च')}</span><strong>{npr(s?.expenses)}</strong><small>{t('Rent, salaries and other expenses', 'भाडा, तलब र अन्य खर्च')}</small></div>
+      {vat && <div className="metric"><span>{t('VAT collected this month', 'यो महिना उठेको VAT')}</span><strong>{npr(s?.vat_collected)}</strong><small>{t('Owed to IRD, before VAT on purchases', 'IRD लाई तिर्नुपर्ने, खरिदको VAT घटाउनुअघि')}</small></div>}
     </div>
     <section className="panel">
       <div className="panel-heading"><h2>{t('Money in and out', 'आएको र गएको पैसा')}</h2>
