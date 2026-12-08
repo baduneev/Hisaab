@@ -27,7 +27,7 @@ ACCOUNTS = {
     "6200": ("Transport and delivery", "expense"), "6300": ("Stock adjustment expense", "expense"),
 }
 STOCK_KINDS = {"sale", "goods_receipt", "sale_return", "purchase_return", "opening_stock", "stock_adjustment", "transfer"}
-PREFIX = {"sale": "INV", "quotation": "QUO", "purchase_order": "PO", "goods_receipt": "GR", "purchase_bill": "BILL", "sale_return": "CN", "purchase_return": "PR", "receipt": "REC", "payment": "PAY", "expense": "EXP", "journal": "JV", "opening_balance": "OB", "opening_stock": "OS", "stock_adjustment": "ADJ", "transfer": "TR"}
+PREFIX = {"sale": "INV", "quotation": "QUO", "purchase_order": "PO", "goods_receipt": "GR", "purchase_bill": "BILL", "sale_return": "CN", "purchase_return": "PR", "receipt": "REC", "payment": "PAY", "expense": "EXP", "journal": "JV", "opening_balance": "OB", "opening_stock": "OS", "stock_adjustment": "ADJ", "transfer": "TR", "cash_transfer": "MV"}
 
 
 def money(value):
@@ -543,6 +543,22 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         entry("1900", cost_total)
         entry("1200", cost_total, warehouse_id=data.destination_id)
         entry("1900", credit=cost_total, warehouse_id=data.destination_id)
+    elif doc.kind == "cash_transfer":
+        total = money(data.amount)
+        if total <= 0:
+            raise HTTPException(422, "Enter a positive amount")
+        destination = data.destination_id or doc.warehouse_id
+        if destination == doc.warehouse_id:
+            if data.from_account == data.to_account:
+                raise HTTPException(422, "Choose where the money goes: a different cash or bank account, or another warehouse.")
+            entry(data.to_account, total)
+            entry(data.from_account, credit=total)
+        else:
+            # Like a stock transfer: the money leaves one warehouse's books and enters the other's, through 1900.
+            entry(data.from_account, credit=total)
+            entry("1900", total)
+            entry(data.to_account, total, warehouse_id=destination)
+            entry("1900", credit=total, warehouse_id=destination)
     elif doc.kind in {"receipt", "payment", "expense"}:
         total = money(data.amount)
         if total <= 0:

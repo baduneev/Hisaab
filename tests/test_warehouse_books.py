@@ -220,3 +220,46 @@ def test_opening_balance_import_refuses_an_unknown_warehouse_in_preview(client, 
     batch = import_opening(client, w["date"], warehouse_id=str(uuid.uuid4()))
     assert not batch["valid"]
     assert batch["errors"] == [{"row": 0, "message": "Choose a warehouse of this company"}]
+
+
+def cash_move(w, **extra):
+    return {"kind": "cash_transfer", "date": w["date"], "warehouse_id": w["ktm"], "destination_id": w["pkr"], "from_account": "1000", "to_account": "1000", "amount": "10000", **extra}
+
+
+def test_cash_move_between_warehouses(client, two_warehouses):
+    w = two_warehouses
+    move = post(client, cash_move(w))
+    assert move["number"].startswith("MV-")
+    by_side = defaultdict(D)
+    for account, debit, credit, warehouse in lines_of(client, move["id"]):
+        by_side[(warehouse, account)] += debit - credit
+    assert by_side == {(w["ktm"], "1000"): D("-10000.00"), (w["ktm"], "1900"): D("10000.00"),
+                       (w["pkr"], "1000"): D("10000.00"), (w["pkr"], "1900"): D("-10000.00")}
+    totals, accounts = warehouse_totals(client)
+    assert all(v == 0 for v in totals.values())
+    assert sum((v for (_, account), v in accounts.items() if account == "1900"), D(0)) == 0
+
+
+def test_cash_deposit_inside_a_warehouse(client, two_warehouses):
+    w = two_warehouses
+    move = post(client, {"kind": "cash_transfer", "date": w["date"], "warehouse_id": w["pkr"], "from_account": "1000", "to_account": "1010", "amount": "2500"})
+    lines = lines_of(client, move["id"])
+    assert sorted(lines) == sorted([("1010", D("2500.00"), D("0.00"), w["pkr"]), ("1000", D("0.00"), D("2500.00"), w["pkr"])])
+    assert all(x[0] != "1900" for x in lines)
+
+
+def test_cash_move_same_account_same_warehouse_refused(client, two_warehouses):
+    w = two_warehouses
+    doc = draft(client, cash_move(w, destination_id=w["ktm"]))
+    r = try_post(client, doc["id"])
+    assert r.status_code == 422, r.text
+    assert "Choose where the money goes" in r.json()["detail"]
+
+
+def test_sales_staff_cannot_move_money(client, two_warehouses):
+    w = two_warehouses
+    assert client.post("/api/v1/users", json={"name": "Desk", "email": "desk@test.np", "password": "Role-password-2026!", "role": "Sales"}).status_code == 201
+    client.post("/api/v1/auth/logout")
+    client.post("/api/v1/auth/login", json={"email": "desk@test.np", "password": "Role-password-2026!"})
+    r = client.post("/api/v1/documents", json=cash_move(w))
+    assert r.status_code == 403, r.text
