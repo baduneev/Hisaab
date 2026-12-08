@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hisaab user manual</title>
+<meta name="claude:search" content="Hisaab user manual: how to sign in, set up a company, make invoices with discounts and VAT, record payments, quotations and jobs, purchases, returns and refunds, stock, reports, backups and staff roles.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+@font-face { font-family: 'Jakarta'; src: url('fonts/jakarta.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+/* Colours are the app's own tokens, so the manual looks like the thing it explains. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#ecf4e8, #0f2419);
+  --card: light-dark(#ffffff, #163a2b);
+  --ink: light-dark(#163a2b, #e8f3e1);
+  --muted: light-dark(#4d665a, #b9cfc0);
+  --rule: light-dark(#cbdac5, #2d4e3f);
+  --link: light-dark(#1f6b45, #c3ef4d);
+  --lime: #c3ef4d;
+  --pin-ink: #163a2b;
+  --warn-bg: light-dark(#fbf1d3, #3a2f10);
+  --warn-ink: light-dark(#5e4100, #f6dc9a);
+  --tip-bg: light-dark(#f1fbd6, #1d4a33);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.6 'Jakarta', 'Plus Jakarta Sans', 'Segoe UI', sans-serif; }
+a { color: var(--link); text-underline-offset: 3px; }
+a:focus-visible, .table-wrap:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 4px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1180px; margin: 0 auto; padding: 0 20px 80px; }
+header.cover { padding: 48px 0 28px; border-bottom: 2px solid var(--ink); margin-bottom: 8px; }
+.cover .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 1.25rem; letter-spacing: -0.03em; }
+.cover .brand img { flex: none; }
+.cover h1 { font-size: clamp(2.1rem, 6vw, 3.4rem); line-height: 1.05; letter-spacing: -0.04em; margin: 22px 0 12px; font-weight: 750; }
+.cover p { max-width: 62ch; margin: 0; color: var(--muted); font-size: 1.125rem; }
+nav.toc { padding: 20px 0; }
+nav.toc h2 { font-size: 0.95rem; margin: 0 0 8px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 18px; }
+nav.toc a { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; min-height: 44px; text-decoration: none; color: var(--ink); font-weight: 550; }
+nav.toc a:hover { color: var(--link); }
+nav.toc a span { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; min-width: 1.4em; }
+main { min-width: 0; }
+section { padding-top: 28px; }
+section + section { border-top: 1px solid var(--rule); margin-top: 40px; }
+h2 { display: flex; align-items: center; gap: 14px; font-size: clamp(1.6rem, 4vw, 2.1rem); line-height: 1.15; letter-spacing: -0.03em; margin: 0 0 14px; font-weight: 750; }
+h2 .ch { display: inline-grid; place-items: center; flex: none; width: 1.6em; height: 1.6em; border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 0.8em; }
+h3 { font-size: 1.3rem; letter-spacing: -0.02em; margin: 40px 0 10px; font-weight: 700; }
+p, .steps, dl, .warn, .tip { max-width: 70ch; }
+b.ui { font-weight: 650; color: var(--link); }
+.howto { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
+
+/* Signature: real screenshots with numbered pins that match the steps. */
+figure { margin: 18px 0 0; }
+.shot.narrow { max-width: 640px; }
+.frame { position: relative; border: 1px solid var(--rule); border-radius: 10px; background: #ecf4e8; padding: 0; overflow: visible; box-shadow: 0 1px 0 var(--rule); }
+.zoom { display: block; border-radius: 9px; }
+.frame img { display: block; width: 100%; height: auto; border-radius: 9px; }
+.pin { position: absolute; transform: translate(-88%, -50%); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--lime); color: var(--pin-ink); border: 2.5px solid var(--pin-ink); font: 750 0.95rem/1 'Jakarta', sans-serif; box-shadow: 0 2px 6px #0f2a1e55; }
+.pin.in { transform: translate(-20%, -50%); }
+.pin.inline { position: static; transform: none; display: inline-grid; width: 24px; height: 24px; font-size: 0.8rem; vertical-align: text-bottom; box-shadow: none; margin: 0 2px; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 6px; }
+.steps { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; }
+.steps > li { display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: start; }
+.steps .num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--lime); color: var(--pin-ink); border: 2px solid var(--pin-ink); font-weight: 750; font-size: 0.9rem; }
+.steps > li.nopin .num { background: transparent; color: var(--ink); border: 2px dashed var(--muted); }
+.steps ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 4px; }
+.phones { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 20px; }
+.phones img { width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 18px; display: block; }
+.warn, .tip { border-radius: 10px; padding: 14px 16px; margin: 22px 0 0; }
+.warn { background: var(--warn-bg); color: var(--warn-ink); border-left: 5px solid #8f6200; }
+.tip { background: var(--tip-bg); border-left: 5px solid var(--link); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--card); max-width: 900px; }
+table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.98rem; }
+th, td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--rule); }
+tbody tr:last-child > * { border-bottom: 0; }
+thead th { font-size: 0.85rem; color: var(--muted); font-weight: 650; }
+tbody th { font-weight: 700; white-space: nowrap; }
+.faq dt { font-weight: 700; margin-top: 18px; }
+.faq dd { margin: 4px 0 0; }
+footer.end { margin-top: 56px; padding-top: 16px; border-top: 2px solid var(--ink); color: var(--muted); font-size: 0.92rem; }
+
+@media (min-width: 1100px) {
+  .layout { grid-template-columns: 230px minmax(0, 1fr); column-gap: 56px; }
+  header.cover { grid-column: 1 / -1; }
+  nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding-top: 34px; }
+  nav.toc ol { grid-template-columns: 1fr; }
+  nav.toc a { min-height: 0; padding: 6px 0; }
+}
+@media (max-width: 600px) {
+  body { font-size: 1rem; }
+  .layout { padding: 0 14px 60px; }
+  .pin { width: 22px; height: 22px; font-size: 0.75rem; border-width: 2px; }
+  .phones { gap: 12px; }
+}
+@media print {
+  :root { color-scheme: light; }
+  body { background: #fff; font-size: 10.5pt; }
+  .layout { display: block; max-width: none; padding: 0; }
+  nav.toc { break-after: page; }
+  section { break-before: page; padding-top: 0; border-top: 0 !important; margin-top: 0 !important; }
+  h3 { break-after: avoid; }
+  figure, .steps > li, .warn, .tip, tr { break-inside: avoid; }
+  .frame { box-shadow: none; width: fit-content; max-width: 100%; }
+  .frame img { width: auto; max-width: 100%; max-height: 200mm; }
+  .shot.narrow .frame img { max-height: 150mm; }
+  .steps { margin-top: 10px; gap: 8px; }
+  h3 { margin-top: 26px; }
+  .pin { box-shadow: none; }
+  .phones img { max-height: 115mm; width: auto; }
+  a { color: #1f6b45; text-decoration: none; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<header class="cover">
+  <div class="brand"><img src="img/hisaab.svg" width="34" height="34" alt="">Hisaab</div>
+  <h1>How to use Hisaab</h1>
+  <p>A step-by-step guide for owners and staff. Each screen is shown as it looks in the app, with numbered markers that match the steps underneath.</p>
+</header>
+<nav class="toc" aria-label="Contents"><h2>Contents</h2><ol><li><a href="#start"><span>1</span>Start here</a></li><li><a href="#setup"><span>2</span>Set up your business</a></li><li><a href="#sell"><span>3</span>Selling</a></li><li><a href="#jobs"><span>4</span>Quotations and jobs</a></li><li><a href="#buy"><span>5</span>Buying</a></li><li><a href="#fix"><span>6</span>Returns and mistakes</a></li><li><a href="#stock"><span>7</span>Stock</a></li><li><a href="#money"><span>8</span>Money and reports</a></li><li><a href="#safe"><span>9</span>Keep your books safe</a></li><li><a href="#roles"><span>10</span>Who can do what</a></li><li><a href="#faq"><span>11</span>Quick answers</a></li></ol></nav>
+<main>
+
+<section id="start">
+<h2><span class="ch">1</span>Start here</h2>
+<p>Hisaab keeps the books for a shop or small business in Nepal: what you sell, what you buy, who owes you, who you owe, and what is in stock. You don't need to know accounting. You record what happened (a sale, a payment, a delivery) and Hisaab does the bookkeeping behind it.</p>
+<p class="howto">How to read this manual: each picture has numbered markers like <span class="pin inline">1</span>. The steps under the picture use the same numbers. Words in <b class="ui">bold green</b> are written exactly as they appear in the app. On a phone, tap a picture to see it full size.</p>
+
+<h3 id="sign-in">Sign in</h3>
+<figure class="shot narrow">
+  <div class="frame"><a href="img/sign-in.jpg" class="zoom"><img src="img/sign-in.jpg" width="402" height="414" alt="The Hisaab sign-in form with email and password fields (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:11.29%;top:36.04%">1</span><span class="pin" style="left:11.29%;top:57.85%">2</span><span class="pin" style="left:59.39%;top:69.29%">3</span><span class="pin" style="left:11.29%;top:83.51%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div>Type the email address your owner used when they added you.</div></li><li><span class="num" aria-hidden="true">2</span><div>Type your password. The first time, use the password the owner gave you, then change it (see <a href="#account">My account</a>).</div></li><li><span class="num" aria-hidden="true">3</span><div>Forgot it? Select <b class="ui">Forgot password?</b> and follow the email.</div></li><li><span class="num" aria-hidden="true">4</span><div>Select <b class="ui">Sign in</b>.</div></li></ol>
+
+<h3 id="overview">The Overview page</h3>
+<p>Owners and accountants land on the Overview. It answers the morning questions: how much money do we have, who should we collect from, who do we have to pay, and what is running low. Sales staff start on Sales, and warehouse staff start on Inventory.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/overview.jpg" class="zoom"><img src="img/overview.jpg" width="1280" height="800" alt="The Overview page with the menu on the left and money figures in the middle (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:2.19%;top:44.53%">1</span><span class="pin" style="left:21.37%;top:4.27%">2</span><span class="pin in" style="left:80.2%;top:4.27%">3</span><span class="pin in" style="left:89.87%;top:4.27%">4</span><span class="pin" style="left:23.28%;top:26.96%">5</span><span class="pin" style="left:23.28%;top:48.19%">6</span><span class="pin in" style="left:86.7%;top:16.54%">7</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div>The menu. Everything in Hisaab is one click from here. The items you see depend on your role.</div></li><li><span class="num" aria-hidden="true">2</span><div>Search for any customer, product or invoice number.</div></li><li><span class="num" aria-hidden="true">3</span><div>Switch dates between <b class="ui">AD</b> and <b class="ui">BS</b>. Pick the one you think in; the books are the same either way.</div></li><li><span class="num" aria-hidden="true">4</span><div>Switch the whole app into <b class="ui">नेपाली</b>.</div></li><li><span class="num" aria-hidden="true">5</span><div><b class="ui">Cash and bank</b>: the money you actually have today.</div></li><li><span class="num" aria-hidden="true">6</span><div><b class="ui">Record receipt</b>: a customer paid you.</div></li><li><span class="num" aria-hidden="true">7</span><div><b class="ui">New invoice</b>: you sold something. This is the button you'll use most.</div></li></ol>
+<figure class="shot">
+  <div class="frame"><a href="img/overview-collect.jpg" class="zoom"><img src="img/overview-collect.jpg" width="1112" height="640" alt="Collect first list, supplier payments and reorder list (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:8.06%;top:8.11%">1</span><span class="pin" style="left:67.99%;top:8.11%">2</span><span class="pin" style="left:67.99%;top:39.72%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Collect first</b> lists unpaid invoices, oldest first, with how many days late each one is. Phone these customers first.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Supplier payments</b> shows what you owe soon.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Reorder soon</b> shows products close to their reorder level.</div></li></ol>
+
+<h3 id="phone">On your phone</h3>
+<p>Hisaab works in the phone's browser; there is nothing to install. The menu moves to a bar at the bottom: <b class="ui">Overview</b>, <b class="ui">Sales</b>, <b class="ui">Purchases</b>, <b class="ui">Contacts</b> and <b class="ui">More</b> for everything else. Forms are the same as on a computer, one field under another.</p>
+<div class="phones">
+  <figure><img src="img/phone-overview.jpg" width="390" height="844" alt="Hisaab Overview on a phone" loading="lazy"><figcaption>Overview on a phone</figcaption></figure>
+  <figure><img src="img/phone-sale.jpg" width="390" height="844" alt="A new sales invoice on a phone, with the bottom menu bar" loading="lazy"><figcaption>A new invoice on a phone</figcaption></figure>
+</div>
+</section>
+
+<section id="setup">
+<h2><span class="ch">2</span>Set up your business</h2>
+<p>The owner does this once, usually on the first day. It takes about half an hour if you have your product list ready. Open <b class="ui">Settings</b> at the bottom of the menu.</p>
+
+<h3 id="company">Company details, VAT and accounting style</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/settings-company.jpg" class="zoom"><img src="img/settings-company.jpg" width="1056" height="1462" alt="Company settings with accounting style, company details, VAT and warehouses (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:15.63%">1</span><span class="pin" style="left:5.83%;top:30.89%">2</span><span class="pin" style="left:6.17%;top:63.32%">3</span><span class="pin" style="left:5.83%;top:75.14%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Accounting style</b>. Choose <b class="ui">Simple</b> (recommended) if you just want cash, QR payments, expenses and who owes what. Choose <b class="ui">Advanced</b> if your accountant needs journals, bank reconciliation, the trial balance and the balance sheet. You can switch later.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Company details</b>: your business name, PAN and address. These print on every invoice.</div></li><li><span class="num" aria-hidden="true">3</span><div>Tick <b class="ui">Company is VAT registered</b> only if you are registered for VAT. This adds the <b class="ui">Add 13% VAT</b> option to invoices.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Branches & warehouses</b>: add each place you keep stock with <b class="ui">Add warehouse</b>. One shop with a back store can be one warehouse.</div></li></ol>
+
+<h3 id="team">Add your staff</h3>
+<p>Give each person their own login, so the history shows who did what. Open <b class="ui">Team & roles</b>.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/settings-team.jpg" class="zoom"><img src="img/settings-team.jpg" width="1056" height="780" alt="The Add member form on the Team & roles tab (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:58.46%">1</span><span class="pin" style="left:5.83%;top:69.47%">2</span><span class="pin" style="left:51.02%;top:69.37%">3</span><span class="pin" style="left:5.83%;top:84.41%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Full name</b> and <b class="ui">Email address</b> of the staff member.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Role</b> decides what they can see and do. See <a href="#roles">Who can do what</a>.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Initial password</b>: tell it to them in person. They should change it after signing in.</div></li><li><span class="num" aria-hidden="true">4</span><div>Select <b class="ui">Add member</b>.</div></li></ol>
+
+<h3 id="contacts">Customers and suppliers</h3>
+<p>Open <b class="ui">Contacts</b> and select <b class="ui">Add contact</b>. You can also skip this for one-off cash sales: invoices can go to <b class="ui">Walk-in customer (no name)</b>.</p>
+<figure class="shot narrow">
+  <div class="frame"><a href="img/contact-add.jpg" class="zoom"><img src="img/contact-add.jpg" width="636" height="545" alt="The Add contact form (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.56%;top:25.99%">1</span><span class="pin" style="left:51.7%;top:26.13%">2</span><span class="pin" style="left:51.7%;top:57.54%">3</span><span class="pin in" style="left:74.04%;top:89.43%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Contact name</b>: the shop or person, as you'd say it.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Contact type</b>: customer, supplier, or both.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Credit days</b>: how long they get to pay. 30 means an invoice is due 30 days after its date. Use 0 for cash-only customers.</div></li><li><span class="num" aria-hidden="true">4</span><div>Select <b class="ui">Save contact</b>. PAN is optional.</div></li></ol>
+<p>Select any contact to see their statement: every invoice and payment, and what is still open.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/contact-statement.jpg" class="zoom"><img src="img/contact-statement.jpg" width="1056" height="900" alt="A customer statement with tabs for transactions, outstanding and ledger (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin in" style="left:81.91%;top:13.88%">1</span><span class="pin in" style="left:5.66%;top:70.39%">2</span><span class="pin in" style="left:81.83%;top:71.39%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Record payment</b> when they pay you.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Customer statement</b>: what they bought, what they paid and what they still owe.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Transactions</b>, <b class="ui">Ledger</b> and <b class="ui">Outstanding</b> show the same account three ways. <b class="ui">Outstanding</b> is the one to send when you ask for money.</div></li></ol>
+
+<h3 id="products">Products</h3>
+<p>Open <b class="ui">Inventory</b> and select <b class="ui">Add product</b>.</p>
+<figure class="shot narrow">
+  <div class="frame"><a href="img/product-add.jpg" class="zoom"><img src="img/product-add.jpg" width="636" height="658" alt="The Add product form (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.56%;top:21.53%">1</span><span class="pin" style="left:6.13%;top:30.27%">2</span><span class="pin" style="left:5.56%;top:42.34%">3</span><span class="pin" style="left:51.7%;top:59.09%">4</span><span class="pin" style="left:5.56%;top:85%">5</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Product name</b>, the way it should print on the invoice.</div></li><li><span class="num" aria-hidden="true">2</span><div>Tick <b class="ui">Service or made-to-order</b> for work you don't keep in stock (design, printing, repairs). Hisaab won't count stock for it.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">SKU</b> is your own short code. <b class="ui">Category</b> groups products in reports.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Sale price (NPR)</b>. For items priced by quantity or size, choose <b class="ui">By quantity</b> or <b class="ui">By size</b> instead of <b class="ui">One price</b>.</div></li><li><span class="num" aria-hidden="true">5</span><div><b class="ui">Reorder level</b>: when stock falls to this number, the product shows in <b class="ui">Reorder soon</b>.</div></li><li class="nopin"><span class="num" aria-hidden="true">6</span><div>Scroll down and select <b class="ui">Save product</b>. If you sell in packs, set <b class="ui">Base unit</b> (for example bottle), <b class="ui">Pack unit</b> (carton) and <b class="ui">Base units per pack</b> (24).</div></li></ol>
+
+<h3 id="import">Already have a list? Import it</h3>
+<p>If your contacts, products or opening stock are already in a spreadsheet, don't type them one by one. Owners and accountants can open <b class="ui">Settings</b> → <b class="ui">Data imports</b>.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/settings-imports.jpg" class="zoom"><img src="img/settings-imports.jpg" width="1056" height="796" alt="The Data imports tab (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:46.14%">1</span><span class="pin" style="left:5.83%;top:52.16%">2</span><span class="pin" style="left:5.83%;top:84.72%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div>Choose the <b class="ui">Import type</b>: contacts, products, opening stock and so on.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Download template</b>, open it in Excel and copy your list into it. Keep the column names as they are, and save it as CSV.</div></li><li><span class="num" aria-hidden="true">3</span><div>Choose the file under <b class="ui">CSV file</b> (or paste the rows into <b class="ui">CSV contents</b>), then select <b class="ui">Preview import</b> and check what will be added. If any row has an error, nothing is imported, so fix the row and try again.</div></li></ol>
+</section>
+
+<section id="sell">
+<h2><span class="ch">3</span>Selling</h2>
+<p>Every sale follows the same three steps: <strong>fill the invoice, save it as a draft, then post it</strong>. A draft is a note to yourself. It changes nothing in your books until you post it.</p>
+
+<h3 id="invoice">Make an invoice</h3>
+<p>Select <b class="ui">New invoice</b> on the Overview, or <b class="ui">Sales</b> → <b class="ui">New invoice</b>.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/sale-new.jpg" class="zoom"><img src="img/sale-new.jpg" width="1056" height="760" alt="The top of a new sales invoice: customer, dates, job tracking and how the customer paid (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:37.87%">1</span><span class="pin" style="left:51.02%;top:37.89%">2</span><span class="pin" style="left:5.83%;top:49.33%">3</span><span class="pin" style="left:6.17%;top:62.04%">4</span><span class="pin" style="left:8.06%;top:75.12%">5</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Customer</b>. Pick from your contacts, or leave <b class="ui">Walk-in customer (no name)</b> for a counter sale.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Transaction date (AD)</b> is today unless you change it.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Due date (AD)</b>: leave it blank and Hisaab uses the customer's credit days.</div></li><li><span class="num" aria-hidden="true">4</span><div>Tick <b class="ui">Track as a job (design, production, delivery)</b> for work you'll make and deliver later. See <a href="#jobs">Quotations and jobs</a>.</div></li><li><span class="num" aria-hidden="true">5</span><div><b class="ui">Paid by</b>: <b class="ui">Cash</b>, <b class="ui">QR or cheque</b>, or <b class="ui">Not paid yet</b>. If they paid now, Hisaab records the payment with the invoice, so you don't need a separate receipt.</div></li></ol>
+
+<h3 id="lines">Add products, discounts and VAT</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/sale-lines.jpg" class="zoom"><img src="img/sale-lines.jpg" width="1005" height="909" alt="The products section of an invoice with two lines, a line discount, a bill discount and VAT (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:6.76%;top:16.28%">1</span><span class="pin" style="left:34.82%;top:16.45%">2</span><span class="pin" style="left:46.44%;top:16.53%">3</span><span class="pin" style="left:75.69%;top:45.42%">4</span><span class="pin" style="left:84.98%;top:6.44%">5</span><span class="pin" style="left:3.62%;top:76.94%">6</span><span class="pin" style="left:29.4%;top:75.35%">7</span><span class="pin" style="left:65.94%;top:78.31%">8</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Product</b>: start typing the name and pick it from the list. The price fills in by itself.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Quantity</b>.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Unit</b>: piece, pack, bag, whatever you set up for that product.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Discount</b> on one line. Use the small switch to give it as <strong>%</strong> or as <strong>Rs</strong>.</div></li><li><span class="num" aria-hidden="true">5</span><div><b class="ui">Add line</b> for the next product.</div></li><li><span class="num" aria-hidden="true">6</span><div><b class="ui">Bill discount</b>: a discount on the whole invoice, after the line discounts.</div></li><li><span class="num" aria-hidden="true">7</span><div><b class="ui">Add 13% VAT</b> (VAT-registered companies only). Tick <b class="ui">Prices include VAT</b> if your prices already contain it. If you wrote a paper VAT bill, type its number in <b class="ui">Physical VAT bill no.</b></div></li><li><span class="num" aria-hidden="true">8</span><div>The totals. Check this matches what the customer expects to pay before you save.</div></li></ol>
+<figure class="shot">
+  <div class="frame"><a href="img/sale-save.jpg" class="zoom"><img src="img/sale-save.jpg" width="1005" height="337" alt="The Notes box and Save draft button at the bottom of the invoice (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin in" style="left:83.33%;top:82.64%">2</span></span></div>
+  
+</figure>
+<ol class="steps"><li class="nopin"><span class="num" aria-hidden="true">1</span><div>Add <b class="ui">Notes</b> if you want something printed on the invoice, like delivery instructions.</div></li><li><span class="num" aria-hidden="true">2</span><div>Select <b class="ui">Save draft</b>.</div></li></ol>
+<p class="tip">Hisaab keeps what you've typed on this device while you work (<b class="ui">Draft saved on this device</b>). If the page closes or the internet drops, open the form again and your entries are still there.</p>
+
+<h3 id="post">Check it, then post it</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/sale-draft.jpg" class="zoom"><img src="img/sale-draft.jpg" width="1056" height="303" alt="A saved draft invoice with the Post transaction button (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:3.52%;top:38.3%">1</span><span class="pin in" style="left:74.53%;top:35.08%">2</span><span class="pin" style="left:26.38%;top:53.27%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Draft transaction</b>: read it once. Customer, quantities, prices, total.</div></li><li><span class="num" aria-hidden="true">2</span><div>Something wrong? <b class="ui">Edit draft</b>.</div></li><li><span class="num" aria-hidden="true">3</span><div>All good? <b class="ui">Post transaction</b>. The invoice gets its number, stock goes down, and the customer's balance goes up.</div></li></ol>
+<div class="warn"><strong>After posting, an invoice can't be edited or deleted.</strong> That is what makes the books trustworthy. If a posted invoice is wrong, make a return for it (see <a href="#fix">Returns and mistakes</a>) and issue a new one.</div>
+
+<h3 id="print">Print or send the invoice</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/sale-posted.jpg" class="zoom"><img src="img/sale-posted.jpg" width="1056" height="1013" alt="A posted invoice with print, PDF, payment and return actions (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin in" style="left:55.22%;top:12.33%">1</span><span class="pin in" style="left:71.59%;top:12.33%">2</span><span class="pin in" style="left:3.52%;top:88.4%">3</span><span class="pin in" style="left:17.65%;top:88.4%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Download PDF</b> to send it on Viber, WhatsApp or email.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Print (A4)</b> for a paper copy.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Record payment</b> when the customer pays later.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Create return</b> if goods come back. See <a href="#return">Sales return</a>.</div></li></ol>
+
+<h3 id="receipt">The customer pays</h3>
+<p>Use <b class="ui">Record payment</b> on the invoice or the customer's statement, or <b class="ui">Record receipt</b> on the Overview.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/receipt-new.jpg" class="zoom"><img src="img/receipt-new.jpg" width="1056" height="1106" alt="A new customer receipt matched to an invoice (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:26.03%">1</span><span class="pin" style="left:5.83%;top:33.83%">2</span><span class="pin" style="left:51.02%;top:33.89%">3</span><span class="pin" style="left:5.83%;top:55.38%">4</span><span class="pin" style="left:51.02%;top:55.31%">5</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Customer</b>: who paid.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Amount (NPR)</b>: how much they handed over.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Paid with</b>: cash, or <b class="ui">QR, bank or cheque</b>.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Invoice to settle (optional)</b>: the invoice this money is for.</div></li><li><span class="num" aria-hidden="true">5</span><div><b class="ui">Allocation amount</b>: how much of the payment goes to that invoice. Anything left over stays as an advance in the customer's name and can be used on their next invoice.</div></li><li class="nopin"><span class="num" aria-hidden="true">6</span><div><b class="ui">Save draft</b>, check it, then <b class="ui">Post transaction</b>, the same as an invoice.</div></li></ol>
+</section>
+
+<section id="jobs">
+<h2><span class="ch">4</span>Quotations and jobs</h2>
+<p>For work that takes days (printing, tailoring, signboards, furniture), give the customer a quotation first, then track the job until pickup.</p>
+
+<h3 id="quotation">Quotation, advance and invoice</h3>
+<p>Make a quotation the same way as an invoice: <b class="ui">Sales</b> → <b class="ui">Quotation</b>. A quotation doesn't touch your books.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/quotation.jpg" class="zoom"><img src="img/quotation.jpg" width="1056" height="1071" alt="A quotation with job status, advance payment and convert to invoice (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin in" style="left:84.39%;top:11.67%">1</span><span class="pin in" style="left:5.83%;top:64.6%">2</span><span class="pin in" style="left:22.31%;top:64.6%">3</span><span class="pin" style="left:5.83%;top:72.34%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Job ticket</b> prints a sheet for the workshop with the job and its details, without prices.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Convert to invoice</b> when the job is agreed or delivered. The lines are copied over; you only post it.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Record advance payment</b> if the customer pays something up front. It is used on the invoice automatically when you post it.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Job status</b> shows where the work is.</div></li></ol>
+
+<h3 id="board">The Jobs board</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/jobs.jpg" class="zoom"><img src="img/jobs.jpg" width="1056" height="760" alt="The Jobs board with columns for each stage of work (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:82.5%;top:10.87%">1</span><span class="pin" style="left:4.98%;top:27.38%">2</span><span class="pin" style="left:5.76%;top:50.89%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">New job invoice</b> starts a new job.</div></li><li><span class="num" aria-hidden="true">2</span><div>Each column is a stage: <b class="ui">Received</b>, <b class="ui">Designing</b>, <b class="ui">In production</b>, <b class="ui">Ready for pickup</b>.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Move to …</b> moves a job to the next stage. Call the customer when it reaches <b class="ui">Ready for pickup</b>.</div></li><li class="nopin"><span class="num" aria-hidden="true">4</span><div>Delivered jobs drop off the board. Tick <b class="ui">Show delivered jobs</b> to see them again.</div></li></ol>
+</section>
+
+<section id="buy">
+<h2><span class="ch">5</span>Buying</h2>
+<p>Buying has up to four records, one for each thing that happens in real life. Small shops often use only the last three.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/purchases.jpg" class="zoom"><img src="img/purchases.jpg" width="1056" height="760" alt="The Purchases page with the purchase record buttons (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:77.47%;top:10.87%">1</span><span class="pin in" style="left:3.52%;top:19.37%">2</span><span class="pin in" style="left:18.34%;top:19.37%">3</span><span class="pin in" style="left:47.13%;top:19.37%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">New purchase order</b>: what you asked the supplier for. Optional, and it doesn't touch your books.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Goods receipt</b>: the goods arrived. Stock goes up.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Supplier bill</b>: the supplier's invoice. Now you owe them.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Supplier payment</b>: you paid them.</div></li></ol>
+<p><b class="ui">Purchase return</b> is for goods you send back. See <a href="#refund">Refund the customer</a> for how refunds work.</p>
+
+<h3 id="grn">Goods arrive</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/goods-receipt.jpg" class="zoom"><img src="img/goods-receipt.jpg" width="1056" height="1157" alt="A goods receipt with supplier, warehouse and product lines (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:24.87%">1</span><span class="pin" style="left:5.83%;top:32.38%">2</span><span class="pin" style="left:8.82%;top:51.33%">3</span><span class="pin" style="left:46.61%;top:51.53%">4</span><span class="pin" style="left:59.1%;top:51.46%">5</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Supplier</b>: who delivered.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Warehouse</b>: where you put the goods.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Product</b>: what arrived, with the quantity you counted, not the quantity ordered.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Unit</b>: for example carton, or single pieces.</div></li><li><span class="num" aria-hidden="true">5</span><div><b class="ui">Unit price</b>: what you pay per unit. This is used to work out your profit.</div></li></ol>
+
+<h3 id="bill">Enter the supplier's bill</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/bill.jpg" class="zoom"><img src="img/bill.jpg" width="1056" height="900" alt="A supplier bill form (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:31.98%">1</span><span class="pin" style="left:5.83%;top:41.66%">2</span><span class="pin" style="left:51.02%;top:41.64%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Supplier</b>.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Due date (AD)</b>: when you have to pay. It shows on the Overview under <b class="ui">Supplier payments</b>.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Original document</b>: the goods receipt this bill is for. The bill covers the whole delivery, so stock isn't counted twice.</div></li></ol>
+<p class="tip">Quicker: open the posted goods receipt and select <b class="ui">Create supplier bill</b>. The supplier, products and prices are filled in for you.</p>
+
+<h3 id="pay">Pay the supplier</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/payment.jpg" class="zoom"><img src="img/payment.jpg" width="1056" height="1106" alt="A supplier payment form (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:26.03%">1</span><span class="pin" style="left:5.83%;top:33.83%">2</span><span class="pin" style="left:51.02%;top:33.89%">3</span><span class="pin" style="left:5.83%;top:55.38%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Supplier</b>: who you paid.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Amount (NPR)</b>.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Paid from</b>: cash or your bank or QR account.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Invoice to settle (optional)</b>: which of their bills this pays.</div></li></ol>
+</section>
+
+<section id="fix">
+<h2><span class="ch">6</span>Returns and mistakes</h2>
+<p>Posted records are never changed or deleted. Instead, you add a record that undoes them. Both stay in the history, so anyone can see what happened and when.</p>
+
+<h3 id="return">Sales return</h3>
+<p>On the posted invoice, select <b class="ui">Create return</b>, choose the items and quantities that came back, add a reason, then save and post. Stock goes back up, and the customer owes less.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/return.jpg" class="zoom"><img src="img/return.jpg" width="1056" height="789" alt="A posted sales return with a refund button (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:46.05%">1</span><span class="pin in" style="left:3.52%;top:85.1%">2</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">View original</b> opens the invoice this return belongs to.</div></li><li><span class="num" aria-hidden="true">2</span><div>If the customer already paid, select <b class="ui">Refund customer</b> to give the money back.</div></li></ol>
+
+<h3 id="refund">Refund the customer</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/refund.jpg" class="zoom"><img src="img/refund.jpg" width="1056" height="925" alt="The refund form for a sales return (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:3.52%;top:10.58%">1</span><span class="pin" style="left:5.83%;top:46.6%">2</span><span class="pin" style="left:51.02%;top:46.68%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Refund to customer</b>: Hisaab fills in the customer and the return for you.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Amount (NPR)</b>: you can't refund more than the return is worth.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Paid from</b>: the cash drawer or the account the money leaves from.</div></li></ol>
+<p>Goods going back to a supplier work the same way: open the goods receipt, select <b class="ui">Create return</b>, then <b class="ui">Record supplier refund</b> when they pay you back. Only owners and accountants can record refunds.</p>
+
+<h3 id="reverse">Undo a payment entered by mistake</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/reverse.jpg" class="zoom"><img src="img/reverse.jpg" width="1056" height="787" alt="A posted receipt with the Reverse payment button (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:3.52%;top:57.38%">1</span><span class="pin" style="left:5.83%;top:67.37%">2</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div>Open the receipt or payment and select <b class="ui">Reverse payment</b>. Use this when a cheque bounced or the payment was entered by mistake. After you confirm, the money comes off your cash or bank balance today, and any invoice it paid becomes due again. Only owners and accountants see this button.</div></li><li><span class="num" aria-hidden="true">2</span><div>If the payment is right but wasn't matched to an invoice (it is sitting as an advance), don't reverse it. Use <b class="ui">Allocate an advance</b> to set it against the invoice it was meant for.</div></li></ol>
+<div class="warn"><strong>Wrong invoice?</strong> Make a full return for it, then a new, correct invoice. Never post a second invoice "to cancel" the first one.</div>
+</section>
+
+<section id="stock">
+<h2><span class="ch">7</span>Stock</h2>
+<p>Stock changes by itself when you post sales, goods receipts and returns. Use <b class="ui">Inventory</b> for everything else.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/inventory.jpg" class="zoom"><img src="img/inventory.jpg" width="1056" height="1400" alt="The Inventory page with stock actions and product list (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin in" style="left:3.52%;top:60.11%">1</span><span class="pin in" style="left:18.1%;top:60.11%">2</span><span class="pin in" style="left:32.71%;top:60.11%">3</span><span class="pin in" style="left:83.81%;top:66.68%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Receive stock</b>: goods arrived (the same as a goods receipt).</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Transfer stock</b>: move goods from one warehouse to another.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Adjust stock</b>: after a count, when the shelf doesn't match the screen. Breakage, expiry and lost goods go here too, with a reason.</div></li><li><span class="num" aria-hidden="true">4</span><div>Tick <b class="ui">Low stock only</b> to see what needs reordering.</div></li><li class="nopin"><span class="num" aria-hidden="true">5</span><div>Starting out with goods already on the shelf? Use <b class="ui">Opening stock</b> once, with what you counted on day one.</div></li></ol>
+</section>
+
+<section id="money">
+<h2><span class="ch">8</span>Money and reports</h2>
+
+<h3 id="accounting">Money in and out</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/accounting.jpg" class="zoom"><img src="img/accounting.jpg" width="1056" height="1000" alt="The Accounting page in Simple style with money tiles and a list of payments (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin in" style="left:80.06%;top:8.26%">1</span><span class="pin" style="left:3.52%;top:21.19%">2</span><span class="pin in" style="left:77.84%;top:35.8%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Record expense</b> for rent, electricity, salaries, tea for the shop, anything you pay that isn't stock.</div></li><li><span class="num" aria-hidden="true">2</span><div>How much is in cash and in the bank or QR account right now.</div></li><li><span class="num" aria-hidden="true">3</span><div>Filter the list: <b class="ui">All</b>, <b class="ui">Cash</b> or <b class="ui">QR & cheque</b>. Use <b class="ui">Cash</b> at closing time to check the drawer.</div></li></ol>
+<figure class="shot">
+  <div class="frame"><a href="img/expense.jpg" class="zoom"><img src="img/expense.jpg" width="1056" height="868" alt="The expense form (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:51.02%;top:33.07%">1</span><span class="pin" style="left:5.83%;top:43.17%">2</span><span class="pin" style="left:51.02%;top:43.17%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Amount (NPR)</b>.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Paid from</b>: cash or bank.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Expense category</b>: <b class="ui">Operating expenses</b>, <b class="ui">Rent and utilities</b> or <b class="ui">Transport and delivery</b>, so the profit report shows where money goes.</div></li></ol>
+
+<h3 id="reports">Reports</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/reports.jpg" class="zoom"><img src="img/reports.jpg" width="1056" height="1000" alt="The Reports page with the report list and date range (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:20.74%;top:17.59%">2</span><span class="pin in" style="left:73.56%;top:8.26%">3</span><span class="pin in" style="left:83.3%;top:8.26%">4</span></span></div>
+  
+</figure>
+<ol class="steps"><li class="nopin"><span class="num" aria-hidden="true">1</span><div>Pick a report from the list on the left. The ones most owners use:<ul>
+    <li><b class="ui">Profit & loss</b>: what you earned minus what it cost you. <em>Profit isn't the same as cash</em>: a sale on credit is profit today but cash only when the customer pays.</li>
+    <li><b class="ui">Cash flow</b>: where the cash actually came from and went.</li>
+    <li><b class="ui">Receivables aging</b>: who owes you, grouped by how late they are.</li>
+    <li><b class="ui">Payables aging</b>: who you owe.</li>
+    <li><b class="ui">Inventory valuation</b> and <b class="ui">Product margins</b>: what your stock is worth and what you earn on each product.</li></ul></div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">From (AD)</b> and <b class="ui">To (AD)</b>: the period. The fiscal year runs from 1 Shrawan to the end of Asar.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Print</b> for a paper copy.</div></li><li><span class="num" aria-hidden="true">4</span><div><b class="ui">Export CSV</b> to open it in Excel or send it to your accountant.</div></li></ol>
+
+<h3 id="insights">Ask a question</h3>
+<p><b class="ui">Insights</b> answers questions about your own books in plain words. It only appears if it is turned on for your company.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/insights.jpg" class="zoom"><img src="img/insights.jpg" width="1056" height="1100" alt="The Insights page with a question box and suggested questions (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:6.61%;top:22.53%">1</span><span class="pin" style="left:5.83%;top:28.02%">2</span><span class="pin" style="left:3.52%;top:34.83%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div>Type <b class="ui">Your business question</b>, for example "Which product made the most profit last month?"</div></li><li><span class="num" aria-hidden="true">2</span><div>Or select one of the suggested questions.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Signals worth your attention</b>: things Hisaab noticed, such as a customer who has stopped paying on time.</div></li></ol>
+<p class="tip">Treat the answers as a starting point. The reports are the official figures.</p>
+</section>
+
+<section id="safe">
+<h2><span class="ch">9</span>Keep your books safe</h2>
+
+<h3 id="backup">Back up to Excel</h3>
+<p>Select <b class="ui">Excel backup</b> on the Overview.</p>
+<figure class="shot narrow">
+  <div class="frame"><a href="img/backup.jpg" class="zoom"><img src="img/backup.jpg" width="636" height="593" alt="The Excel backup window (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.56%;top:37.77%">1</span><span class="pin" style="left:5.56%;top:50.9%">2</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Download Excel file</b> saves everything (contacts, products, transactions) into one file. Do this at least once a week and keep the file somewhere other than the shop computer.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Keep a file on this computer updated</b>: choose a file once, and Hisaab refreshes it every hour or every 24 hours while the app is open. This needs a browser that allows it, such as Chrome or Edge on a computer.</div></li></ol>
+
+<h3 id="lock">Close a month or year</h3>
+<p>When your accountant has checked a period, lock it, so nobody can post anything dated inside it by accident. <b class="ui">Settings</b> → <b class="ui">Fiscal periods</b>.</p>
+<figure class="shot">
+  <div class="frame"><a href="img/periods.jpg" class="zoom"><img src="img/periods.jpg" width="1056" height="756" alt="The Fiscal periods tab with the lock date (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:54.23%">1</span><span class="pin" style="left:6.17%;top:63.71%">2</span><span class="pin" style="left:51.24%;top:65.5%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Lock through (AD)</b>: the last day to lock, for example the last day of Asar.</div></li><li><span class="num" aria-hidden="true">2</span><div>Tick the box to confirm you reviewed the reports for that period.</div></li><li><span class="num" aria-hidden="true">3</span><div>Select <b class="ui">Lock period</b>. A lock can't be undone in the app, so check the date twice.</div></li></ol>
+
+<h3 id="account">My account: password, language and look</h3>
+<figure class="shot">
+  <div class="frame"><a href="img/account.jpg" class="zoom"><img src="img/account.jpg" width="1056" height="863" alt="The My account tab with appearance, language and password (opens full size)" loading="lazy" decoding="async"></a><span aria-hidden="true"><span class="pin" style="left:5.83%;top:35.76%">1</span><span class="pin" style="left:5.83%;top:50.02%">2</span><span class="pin" style="left:5.83%;top:59.37%">3</span></span></div>
+  
+</figure>
+<ol class="steps"><li><span class="num" aria-hidden="true">1</span><div><b class="ui">Appearance</b>: <b class="ui">Light</b>, <b class="ui">Dark</b>, or <b class="ui">Match device</b>.</div></li><li><span class="num" aria-hidden="true">2</span><div><b class="ui">Language</b>: <b class="ui">English</b> or <b class="ui">नेपाली</b>. This only changes your own screen.</div></li><li><span class="num" aria-hidden="true">3</span><div><b class="ui">Change your password</b>. Do this after your first sign-in, and whenever someone leaves the business.</div></li></ol>
+<p>Owners can see who changed what in <b class="ui">Settings</b> → <b class="ui">Audit history</b>.</p>
+</section>
+
+<section id="roles">
+<h2><span class="ch">10</span>Who can do what</h2>
+<p>Each staff member has one role. Pick the smallest role that lets them do their job.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Roles and what they can do">
+<table>
+<thead><tr><th scope="col">Role</th><th scope="col">Can do</th><th scope="col">Typical person</th></tr></thead>
+<tbody>
+<tr><th scope="row">Owner</th><td>Everything, including company settings, staff, imports, locking periods and the audit history.</td><td>The business owner</td></tr>
+<tr><th scope="row">Accountant</th><td>All sales, buying, money and reports. Imports, fiscal periods and audit history. Refunds and reversing payments. Not company settings or staff.</td><td>Your accountant or bookkeeper</td></tr>
+<tr><th scope="row">Sales</th><td>Invoices, quotations, receipts from customers and sales returns.</td><td>Counter staff</td></tr>
+<tr><th scope="row">Warehouse</th><td>Goods receipts, stock transfers, stock adjustments and purchase returns.</td><td>Store keeper</td></tr>
+<tr><th scope="row">Viewer</th><td>Can look at everything, including costs and reports, but can't record anything.</td><td>A partner or an auditor</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="faq">
+<h2><span class="ch">11</span>Quick answers</h2>
+<dl class="faq">
+<dt>A bar at the top says "You are offline".</dt>
+<dd>The internet dropped. Keep typing: drafts are kept on this device. You can post once the connection is back. Figures on screen may be a few minutes old until then.</dd>
+<dt>I was sent back to the sign-in page.</dt>
+<dd>For safety, Hisaab signs you out after a while. Sign in again. Anything you were typing in a form is still saved on the device.</dd>
+<dt>I can't find a button that's in this manual.</dt>
+<dd>Your role probably doesn't include it (see <a href="#roles">Who can do what</a>), or your company uses the <b class="ui">Simple</b> accounting style. Ask the owner.</dd>
+<dt>The invoice total looks wrong.</dt>
+<dd>Check, in this order: the unit (pack or piece), line discounts set to % instead of Rs, the bill discount, and whether <b class="ui">Prices include VAT</b> should be ticked.</dd>
+<dt>Hisaab won't let me post.</dt>
+<dd>The message on screen says why and what to change. Common reasons: the date is inside a locked period, there isn't enough stock in that warehouse, or a required field is empty.</dd>
+<dt>Can I delete a posted invoice?</dt>
+<dd>No. Make a return for it. See <a href="#fix">Returns and mistakes</a>.</dd>
+<dt>Where are my dates in Bikram Sambat?</dt>
+<dd>Select <b class="ui">AD</b> in the top bar to switch to <b class="ui">BS</b>. Invoice numbers already use the Nepali fiscal year, for example INV-2083/84-00024.</dd>
+</dl>
+</section>
+<footer class="end">Pictures show the app as of December 2026. The names and amounts in them are sample data, not a real business.</footer>
+</main>
+</div>
+</body>
+</html>
