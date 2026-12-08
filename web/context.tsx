@@ -20,6 +20,8 @@ export function AppProvider({ me, children }: { me: Me; children: ReactNode }) {
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hisaab.theme', themeChoice); }, [theme, themeChoice]);
   return <Context.Provider value={{ me, language, setLanguage, calendar, setCalendar, theme, themeChoice, setTheme, t: (en, ne) => language === 'ne' && ne ? ne : en }}>{children}</Context.Provider>;
 }
+/** True when the Owner turned on Advanced accounting; simple screens are the default. */
+export function useAdvanced() { return useApp().me.company.advanced_accounting === true; }
 export function useApp() { const value = useContext(Context); if (!value) throw new Error('Missing application session'); return value; }
 /* Refresh company data after a save. A first load still in flight would otherwise be
    reused by invalidateQueries, and its snapshot predates the save; cancel it first. */

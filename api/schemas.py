@@ -208,6 +208,10 @@ class CompanyIn(Input):
     vat_registered: bool = False
 
 
+class AccountingStyleIn(Input):
+    advanced: bool
+
+
 class ImportIn(Input):
     kind: Literal["products", "contacts", "opening_stock", "opening_balances"]
     csv: str = Field(max_length=2_000_000)

@@ -110,7 +110,7 @@ export default function JobsPage() {
     <ErrorNotice error={move.error}/>
     <QueryState query={query}>{docs => {
       const jobs = docs.filter(d => d.job_status && d.status !== 'void');
-      if (!jobs.length) return <section className="panel empty-jobs"><h2>{t('No jobs yet', 'अहिलेसम्म काम छैन')}</h2><p>{t('Open any sales invoice or quotation and choose "Start tracking as a job". It will show up here by stage.', 'कुनै बीजक वा मूल्य प्रस्ताव खोलेर "कामको रूपमा ट्र्याक गर्नुहोस्" छान्नुहोस्।')}</p></section>;
+      if (!jobs.length) return <section className="panel empty-jobs"><h2>{t('No jobs yet', 'अहिलेसम्म काम छैन')}</h2><p>{t('Open any sales invoice or quotation and choose “Start tracking as a job”. It will show up here by stage.', 'कुनै बीजक वा मूल्य प्रस्ताव खोलेर “कामको रूपमा ट्र्याक गर्नुहोस्” छान्नुहोस्।')}</p><Link className="button quiet" to="/sales">{t('Go to Sales', 'बिक्रीमा जानुहोस्')}</Link></section>;
       return <div className="job-board">{stages.map(stage => {
         const list = jobs.filter(j => j.job_status === stage).sort((a, b) => (a.delivery_date || '9999').localeCompare(b.delivery_date || '9999'));
         const next = STAGES[STAGES.indexOf(stage as typeof STAGES[number]) + 1];
