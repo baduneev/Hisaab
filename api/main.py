@@ -9,6 +9,7 @@ import logging
 import secrets
 import time
 from pathlib import Path
+from urllib.parse import quote
 from types import SimpleNamespace
 from typing import Annotated, get_args
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -735,13 +736,23 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return Response(content.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
 
     @app.get("/api/v1/exports/workbook", response_class=Response, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}}}})
-    def export_workbook(db: DB, user: USER):
-        """Every record and the main reports as one Excel file, for the company's own backups."""
+    def export_workbook(db: DB, user: USER, company: str = ""):
+        """Every record and the main reports as one Excel file, for the company's own backups.
+        company: the account the browser means to back up. A file kept up to date in the background
+        sends it, so it never receives another company's books after someone signs in elsewhere."""
         require(user, FINANCE)
+        if company and company != user.tenant_id:
+            raise HTTPException(409, "You are now signed in to a different company. Sign in to the company this backup belongs to, then try again.")
         content = workbook.build(db, user.tenant_id, user.name)
         a.audit(db, user, "export.workbook", user.tenant_id, {"bytes": len(content)})
+        # The company's own name, so backups of different companies never share a file name.
+        clean = lambda keep: " ".join("".join(c if keep(c) or c in " .&-" else " " for c in db.get(m.Tenant, user.tenant_id).name).split())[:80] or "company"
+        file = "Hisaab backup - {} - " + today().isoformat() + ".xlsx"
+        plain, full = file.format(clean(lambda c: c.isascii() and c.isalnum())), file.format(clean(lambda c: c.isprintable() and c not in r'\/:*?"<>|'))
+        disposition = f'attachment; filename="{plain}"' + (f"; filename*=UTF-8''{quote(full)}" if full != plain else "")
         return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": f'attachment; filename="hisaab-backup-{today().isoformat()}.xlsx"'})
+                        headers={"Content-Disposition": disposition,
+                                 "Access-Control-Expose-Headers": "Content-Disposition"})
 
     @app.get("/api/v1/calendar")
     def calendar(db: DB, user: USER, date: str = "", calendar: str = "ad"):
