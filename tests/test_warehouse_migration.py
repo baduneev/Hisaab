@@ -93,7 +93,7 @@ def test_backfill_posts_missing_transfer_journal(old_books):
         moved = db.scalar(select(sa.func.sum(m.StockMovement.value)).where(m.StockMovement.document_id == b["transfer"]["id"], m.StockMovement.warehouse_id == b["pokhara"]))
         assert moved == D("800")
         journal = db.scalar(select(m.Journal).where(m.Journal.document_id == b["transfer"]["id"]))
-        assert journal.description.startswith("Stock moved ")
+        assert journal.description.startswith(migration.TRANSFER_DESCRIPTION)
         lines = db.scalars(select(m.LedgerLine).where(m.LedgerLine.journal_id == journal.id)).all()
         side = {(x.warehouse_id, x.account): (x.debit, x.credit) for x in lines}
         assert side == {(b["kathmandu"], "1200"): (0, moved), (b["kathmandu"], "1900"): (moved, 0),
