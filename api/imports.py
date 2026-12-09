@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from . import models as m
 from .schemas import ProductIn, ContactIn, DocumentIn
+from .products import prepare
 from .accounting import owned, tenant_lock, create_document, post_document, audit, first_warehouse, ACCOUNTS, money
 
 TEMPLATES = {
@@ -36,6 +37,8 @@ def preview(db, user, data):
     rows = parse_csv(data.csv)
     normalized, errors, seen = [], [], set()
     warehouse_id = None
+    # Locked before SKUs are generated, as when one product is saved.
+    tenant = tenant_lock(db, user.tenant_id) if data.kind == "products" else None
     if data.kind == "opening_balances":
         # Checked here so a wrong warehouse shows in the preview, not at commit.
         if data.warehouse_id and not db.scalar(select(m.Warehouse.id).where(m.Warehouse.tenant_id == user.tenant_id, m.Warehouse.id == data.warehouse_id)):
@@ -46,7 +49,7 @@ def preview(db, user, data):
         try:
             row = {k: v for k, v in row.items() if v != ""}
             if data.kind == "products":
-                value = ProductIn.model_validate(row).model_dump(mode="json")
+                value = prepare(db, tenant, ProductIn.model_validate(row), taken=frozenset(seen)).model_dump(mode="json")
                 if value["sku"] in seen or db.scalar(select(m.Product.id).where(m.Product.tenant_id == user.tenant_id, m.Product.sku == value["sku"])):
                     raise ValueError("SKU already exists in this company or file")
                 seen.add(value["sku"])

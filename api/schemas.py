@@ -99,10 +99,12 @@ class Pricing(Input):
 
 class ProductIn(Input):
     name: str = Field(min_length=2, max_length=180)
-    sku: str = Field(min_length=1, max_length=60)
+    # Blank: the server makes one from the category (see api/products.py).
+    sku: str = Field(default="", max_length=60)
     category: str = Field(default="General", min_length=1, max_length=80)
-    unit: str = Field(default="piece", min_length=1, max_length=30)
-    pack_unit: str = Field(default="pack", min_length=1, max_length=30)
+    # Blank: the company's default unit. Either way it must be one of the company's units.
+    unit: str = Field(default="", max_length=30)
+    pack_unit: str = Field(default="", max_length=30)
     pack_size: Quantity = Decimal("1")
     sale_price: Money = Decimal("0")
     reorder_level: Annotated[Decimal, Field(ge=0, le=999999999, decimal_places=4)] = Decimal("0")
@@ -223,6 +225,11 @@ class CompanyIn(Input):
     email: str = Field(default="", max_length=254)
     invoice_note: str = Field(default="", max_length=600)
     vat_registered: bool = False
+
+
+class UnitsIn(Input):
+    units: list[str] = Field(min_length=1, max_length=60)
+    default_unit: str = Field(min_length=1, max_length=30)
 
 
 class AccountingStyleIn(Input):

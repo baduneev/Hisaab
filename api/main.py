@@ -28,6 +28,7 @@ from .calendar import calendar_info, calendar_range, today
 from .security import password_hash, verify_password, authenticated, new_session, require, OPERATIONS, FINANCE, READ_COSTS, can_read_document
 from .pdf import invoice_pdf
 from . import scope as sc
+from . import products as pr
 from .admin import create_company, CompanyExists
 from .mailer import send_email, check_mail_settings
 
@@ -182,7 +183,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         permitted = OPERATIONS[user.role]
         kinds = [kind for kind in get_args(s.Kind) if permitted is None or kind in permitted]
-        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo, "advanced_accounting": company.advanced_accounting}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today())), "warehouse_id": sc.assigned(user), "warehouses": sc.warehouse_list(db, user.tenant_id), "warehouse_notice": sc.backfill_notice(db, user)}
+        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo, "advanced_accounting": company.advanced_accounting, "units": company.units or pr.DEFAULT_UNITS, "default_unit": company.default_unit}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today())), "warehouse_id": sc.assigned(user), "warehouses": sc.warehouse_list(db, user.tenant_id), "warehouse_notice": sc.backfill_notice(db, user)}
 
     @app.get("/api/v1/health")
     def health(db: DB):
@@ -327,6 +328,18 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         tenant = a.tenant_lock(db, user.tenant_id)
         tenant.advanced_accounting = data.advanced
         a.audit(db, user, "company.accounting_style", tenant.id)
+        return user_info(db, user)
+
+    # Kept apart from PUT /company for the same reason as the accounting style.
+    @app.put("/api/v1/company/units")
+    def company_units(data: s.UnitsIn, db: DB, user: USER):
+        require(user, {"Owner"})
+        tenant = a.tenant_lock(db, user.tenant_id)
+        default = " ".join(data.default_unit.split())
+        kept = pr.clean_units(data.units, default)
+        pr.check_removals(db, tenant.id, kept)
+        tenant.units, tenant.default_unit = kept, default
+        a.audit(db, user, "company.units", tenant.id, {"units": kept, "default_unit": default})
         return user_info(db, user)
 
     @app.post("/api/v1/company/warehouse-notice/dismiss")
@@ -500,9 +513,18 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def products(db: DB, user: USER):
         return [{"id": x.id, **{key: str(getattr(x, key)) if isinstance(getattr(x, key), Decimal) else getattr(x, key) for key in s.ProductIn.model_fields}} for x in db.scalars(select(m.Product).where(m.Product.tenant_id == user.tenant_id).order_by(m.Product.name))]
 
+    @app.get("/api/v1/products/next-sku")
+    def product_next_sku(db: DB, user: USER, category: str = Query("General", max_length=80)):
+        require(user, FINANCE | {"Warehouse"})
+        return {"sku": pr.next_sku(db, user.tenant_id, pr.match_category(db, user.tenant_id, category))}
+
     @app.post("/api/v1/products", status_code=201)
     def add_product(data: s.ProductIn, db: DB, user: USER):
         require(user, FINANCE | {"Warehouse"})
+        # Locked so two products saved together cannot be given the same generated SKU.
+        pr.prepare(db, a.tenant_lock(db, user.tenant_id), data)
+        if db.scalar(select(m.Product.id).where(m.Product.tenant_id == user.tenant_id, m.Product.sku == data.sku)):
+            raise HTTPException(409, "Another product already uses this SKU")
         row = m.Product(tenant_id=user.tenant_id, **data.columns())
         db.add(row)
         db.flush()
@@ -513,6 +535,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def update_product(product_id: str, data: s.ProductIn, db: DB, user: USER):
         require(user, FINANCE | {"Warehouse"})
         row = a.owned(db, m.Product, product_id, user.tenant_id)
+        pr.prepare(db, a.tenant_lock(db, user.tenant_id), data)
         if row.track_stock and not data.track_stock:
             held = db.scalar(select(func.coalesce(func.sum(m.Stock.quantity), 0)).where(m.Stock.tenant_id == user.tenant_id, m.Stock.product_id == row.id))
             if held and Decimal(held) != 0:

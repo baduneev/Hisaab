@@ -69,7 +69,7 @@ def books(client):
     vat_on(client)
     rice = make(client, "products", {"name": "Rice 25kg", "sku": "RICE", "unit": "bag", "sale_price": "1500"})["id"]
     oil = make(client, "products", {"name": "Oil 1L", "sku": "OIL", "unit": "bottle", "sale_price": "265"})["id"]
-    delivery = make(client, "products", {"name": "Delivery", "sku": "DLV", "unit": "trip", "sale_price": "300", "track_stock": False})["id"]
+    delivery = make(client, "products", {"name": "Delivery", "sku": "DLV", "unit": "job", "sale_price": "300", "track_stock": False})["id"]
     c1 = make(client, "contacts", {"name": "Pokhara Stores", "kind": "customer", "credit_days": 30})["id"]
     c2 = make(client, "contacts", {"name": "Lalitpur Mart", "kind": "customer", "credit_days": 15})["id"]
     supplier = make(client, "contacts", {"name": "Nepal Supply", "kind": "supplier"})["id"]
@@ -702,7 +702,7 @@ def test_bug_006_audit_log_names_the_user_with_a_zoned_time(client):
 
 
 def test_pack_quantities_beyond_four_decimals_keep_stock_consistent(client, trading):
-    pack = make(client, "products", {"name": "Spice", "sku": "SPC", "unit": "kg", "pack_unit": "sachet", "pack_size": "0.125"})["id"]
+    pack = make(client, "products", {"name": "Spice", "sku": "SPC", "unit": "kg", "pack_unit": "packet", "pack_size": "0.125"})["id"]
     post(client, {"kind": "opening_stock", "date": trading["date"], "warehouse_id": trading["warehouse"], "lines": [{"product_id": pack, "quantity": "1", "unit_price": "800"}]})
     sale = post(client, {"kind": "sale", "date": trading["date"], "contact_id": trading["customer"], "warehouse_id": trading["warehouse"],
                          "lines": [{"product_id": pack, "quantity": "0.125", "unit": "pack", "unit_price": "100"}]})

@@ -6,7 +6,7 @@ from tests.conftest import post_doc
 def test_product_keeps_area_and_tier_price_rules(client):
     flex = client.post("/api/v1/products", json={"name": "Flex banner", "sku": "FLX-1", "unit": "sq ft", "sale_price": "25", "track_stock": False, "pricing": {"method": "area", "area_unit": "sqft"}})
     assert flex.status_code == 201, flex.text
-    cards = client.post("/api/v1/products", json={"name": "Visiting cards", "sku": "VC-T", "unit": "pcs", "sale_price": "2", "track_stock": False,
+    cards = client.post("/api/v1/products", json={"name": "Visiting cards", "sku": "VC-T", "unit": "piece", "sale_price": "2", "track_stock": False,
                                                   "pricing": {"method": "tiers", "tiers": [{"min_quantity": "1000", "unit_price": "1.2"}, {"min_quantity": "100", "unit_price": "2"}, {"min_quantity": "500", "unit_price": "1.6"}]}})
     assert cards.status_code == 201, cards.text
     listed = {x["sku"]: x for x in client.get("/api/v1/products").json()}
@@ -45,11 +45,11 @@ def test_job_ticket_has_job_details_and_no_prices(client, trading):
 
 
 def test_job_ticket_for_draft_uses_product_names_and_rejects_other_kinds(client, trading):
-    product = client.post("/api/v1/products", json={"name": "Letterheads", "sku": "LH-1", "unit": "pad", "track_stock": False}).json()["id"]
+    product = client.post("/api/v1/products", json={"name": "Letterheads", "sku": "LH-1", "unit": "sheet", "track_stock": False}).json()["id"]
     draft = client.post("/api/v1/documents", json={"kind": "quotation", "date": trading["date"], "contact_id": trading["customer"], "warehouse_id": trading["warehouse"],
                                                    "lines": [{"product_id": product, "quantity": "5", "unit_price": "300"}]}, headers={"Idempotency-Key": "ticket-draft"})
     assert draft.status_code in {200, 201}, draft.text
     text = PdfReader(BytesIO(client.get(f"/api/v1/documents/{draft.json()['id']}/ticket").content)).pages[0].extract_text()
-    assert "Letterheads" in text and "5 pad" in text and "Delivery date not set" in text
+    assert "Letterheads" in text and "5 sheet" in text and "Delivery date not set" in text
     stock = post_doc(client, "opening_stock", trading, lines=[{"product_id": trading["product"], "quantity": "1", "unit_price": "10"}])
     assert client.get(f"/api/v1/documents/{stock['id']}/ticket").status_code == 422
