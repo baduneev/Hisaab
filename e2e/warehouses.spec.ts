@@ -104,6 +104,8 @@ test('owner viewing All must choose a warehouse for an expense', async ({ page, 
   await expect(page).toHaveURL(/\/new\/expense/);
   await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: pokhara.name });
   await expect(page.getByText('Choose the warehouse this money belongs to')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page).toHaveURL(/\/documents\//);
   // Viewing Pokhara pre-fills it.
   await page.getByLabel('Viewing warehouse').selectOption({ label: pokhara.name });
   await page.goto('/new/expense');
@@ -147,4 +149,42 @@ test('owner sets Works in for a staff member', async ({ page, request }) => {
   await expect.poll(async () => ((await (await request.get('/api/v1/users')).json()) as { id: string; warehouse_id: string | null }[]).find(u => u.id === id)?.warehouse_id).toBe(pokhara.id);
   await page.reload();
   await expect(page.getByLabel(`Works in: ${name}`)).toHaveValue(pokhara.id);
+});
+
+test('owner viewing All must choose a warehouse for an unallocated receipt, and a sale', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  await signIn(page, owner);
+  await page.goto('/new/receipt');
+  await page.getByLabel('Customer', { exact: true }).selectOption({ label: 'Pokhara Mart' });
+  await page.getByLabel('Amount (NPR)', { exact: true }).fill('125');
+  await expect(page.getByLabel('Warehouse', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByText('Choose the warehouse this money belongs to')).toBeVisible();
+  await expect(page).toHaveURL(/\/new\/receipt/);
+  await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: pokhara.name });
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page).toHaveURL(/\/documents\//);
+  await page.goto('/new/sale');
+  await expect(page.getByLabel('Warehouse', { exact: true })).toHaveValue('');
+  const box = page.getByRole('combobox', { name: 'Product 1', exact: true });
+  await box.click();
+  await box.fill('Basmati');
+  await page.getByRole('option', { name: /Basmati/i }).first().click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByText('Choose the warehouse for this sale')).toBeVisible();
+  await expect(page).toHaveURL(/\/new\/sale/);
+});
+
+test('Works in is reachable on a phone from the Manage dialog', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  const name = 'Phone ' + crypto.randomUUID().slice(0, 8);
+  const added = await request.post('/api/v1/users', { data: { email: 'sales-' + crypto.randomUUID() + '@test.invalid', password: crypto.randomUUID(), role: 'Sales', name } });
+  expect(added.status()).toBe(201);
+  await signIn(page, owner);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/settings?tab=team');
+  await page.getByRole('button', { name: 'Manage ' + name }).click();
+  const works = page.getByLabel('Works in', { exact: true });
+  await works.selectOption({ label: pokhara.name });
+  await expect.poll(async () => ((await (await request.get('/api/v1/users')).json()) as { name: string; warehouse_id: string | null }[]).find(u => u.name === name)?.warehouse_id).toBe(pokhara.id);
 });

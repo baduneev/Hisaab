@@ -8,6 +8,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill('Hisaab-demo-2026!');
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/v1/auth/login') && r.ok()), page.getByRole('button', { name: 'Sign in', exact: true }).click()]);
   await page.waitForLoadState('networkidle');
+  await page.getByLabel('Viewing warehouse').selectOption({ label: 'Kathmandu warehouse' });
 }
 
 async function setVat(page: Page, on: boolean) {
@@ -208,6 +209,7 @@ test('BUG-002: a returned paid sale can be refunded to the customer', async ({ p
 test('Excel backup belongs to the signed-in company and is named after it', async ({ page }) => {
   await signIn(page);
   const me = await (await page.request.get('/api/v1/me')).json();
+  await page.getByLabel('Viewing warehouse').selectOption({ label: 'All warehouses' });
   await page.getByRole('button', { name: 'Excel backup' }).first().click();
   const [download, request] = await Promise.all([
     page.waitForEvent('download'),

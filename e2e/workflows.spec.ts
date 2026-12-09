@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Password', { exact: true }).fill('Hisaab-demo-2026!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), / })).toBeVisible();
+  await page.getByLabel('Viewing warehouse').selectOption({ label: 'Kathmandu warehouse' });
 });
 
 /** Searches the invoice line's product picker and chooses the first match. */
@@ -104,7 +105,7 @@ test('restored invoice waits for warehouse choices before it can be saved',async
   await page.getByLabel('Customer', { exact: true }).selectOption({label:'Pokhara Mart'});
   await pickProduct(page, 1, 'Basmati');
   await page.getByLabel('Notes').fill('Slow warehouse restoration');
-  await page.route('**/api/v1/warehouses',async route=>{await new Promise(resolve=>setTimeout(resolve,2000));await route.continue();});
+  await page.route('**/api/v1/warehouses*',async route=>{await new Promise(resolve=>setTimeout(resolve,2000));await route.continue();});
   await page.reload();
   await expect(page.getByLabel('Notes')).toHaveValue('Slow warehouse restoration');
   await expect(page.getByRole('button',{name:'Save draft',exact:true})).toBeDisabled();

@@ -1241,3 +1241,4 @@ td.row-actions .icon-button:hover { background: var(--color-mint); }
 
 .works-in { min-width: 12.5rem; }.works-in select { width: 100%; min-width: 12.5rem; }.works-in .field-error { display: block; margin-top: var(--space-2xs); }
 .field>small.field-error { color: var(--color-error); font-weight: 500; }
+@media(max-width:640px) { .works-col { display: none; } }
