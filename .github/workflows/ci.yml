@@ -2,7 +2,7 @@ name: Verify Hisaab
 on: [push, pull_request]
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest (26.04) lacks the fonts Playwright installs
     services:
       postgres:
         image: postgres:17-alpine
