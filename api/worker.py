@@ -9,7 +9,7 @@ from .config import settings
 from .accounting import owned, tenant_lock
 from .security import READ_COSTS
 from .pdf import invoice_pdf
-from .scope import visible
+from .scope import assigned, visible
 
 logger = logging.getLogger("hisaab.worker")
 
@@ -29,7 +29,8 @@ def run_one(factory):
             with db.begin_nested():
                 if job.kind == "insights":
                     tenant_lock(db, job.tenant_id)
-                    job.result = insights.snapshot(db, job.tenant_id)
+                    # The requester's warehouse as it is now, else the one they were viewing when they asked.
+                    job.result = insights.snapshot(db, job.tenant_id, assigned(user) or job.payload.get("warehouse_id"))
                 elif job.kind == "pdf":
                     doc = owned(db, m.Document, job.payload["document_id"], job.tenant_id)
                     if not visible(user, doc):

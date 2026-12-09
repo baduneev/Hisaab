@@ -217,3 +217,88 @@ def test_viewer_cannot_get_other_warehouse_pdf_through_a_job(client, books):
     with client.app.state.session_factory() as db:
         job = db.get(m.Job, own.json()["id"])
         assert job.status == "failed" and "pdf_base64" not in (job.result or {})
+
+
+def owner_view(client, path, warehouse):
+    sep = "&" if "?" in path else "?"
+    r = client.get(f"{path}{sep}warehouse={warehouse}")
+    assert r.status_code == 200, r.text
+    return r
+
+
+def test_viewer_reports_are_their_warehouse_whatever_they_ask(client, books):
+    w = books
+    post(client, {"kind": "expense", "date": w["date"], "warehouse_id": w["ktm"], "amount": "450", "account": "1000", "expense_account": "6200"})
+    paths = ["/api/v1/reports/summary", "/api/v1/reports/trial-balance", "/api/v1/reports/financial-statements", "/api/v1/reports/aging?kind=sale",
+             "/api/v1/reports/margins", "/api/v1/reports/inventory", "/api/v1/reports/export?kind=receivables", "/api/v1/reports/export?kind=trial-balance",
+             "/api/v1/reports/export?kind=profit", "/api/v1/journals", "/api/v1/contacts", "/api/v1/bank-statements", "/api/v1/insights"]
+    expected = {path: owner_view(client, path, w["pkr"]) for path in paths}
+    company = {path: client.get(path) for path in paths}
+    add_member(client, "Viewer", "viewer@test.np", w["pkr"])
+    sign_in(client, "viewer@test.np")
+    for path in paths:
+        for asked in ["", w["ktm"]]:
+            r = owner_view(client, path, asked) if asked else client.get(path)
+            assert r.status_code == 200, (path, r.text)
+            if path.endswith("insights") or path.endswith("summary"):
+                strip = lambda x: {k: v for k, v in x.json().items() if k != "as_of"}
+                assert strip(r) == strip(expected[path]), path
+            else:
+                assert r.content == expected[path].content, path
+    for path in ["/api/v1/reports/trial-balance", "/api/v1/reports/aging?kind=sale", "/api/v1/contacts", "/api/v1/journals"]:
+        assert company[path].content != expected[path].content, path
+
+
+def test_contact_balance_is_what_they_owe_this_warehouse(client, books):
+    w = books
+    owed = lambda r: {x["id"]: x["balance"] for x in r.json()}[w["customer"]]
+    assert owed(client.get("/api/v1/contacts")) == "6000.00"
+    assert owed(owner_view(client, "/api/v1/contacts", w["pkr"])) == "3000.00"
+    add_member(client, "Sales", "sales@test.np", w["pkr"])
+    sign_in(client, "sales@test.np")
+    assert owed(client.get(f"/api/v1/contacts?warehouse={w['ktm']}")) == "3000.00"
+    assert {x["id"] for x in client.get(f"/api/v1/reports/aging?kind=sale&warehouse={w['ktm']}").json()} == {w["pkr_sale"]["id"]}
+
+
+def test_owner_narrows_journals_and_bank_rows(client, books):
+    w = books
+    pkr_move = post(client, {"kind": "cash_transfer", "date": w["date"], "warehouse_id": w["pkr"], "from_account": "1000", "to_account": "1010", "amount": "500"})
+    ktm_move = post(client, {"kind": "cash_transfer", "date": w["date"], "warehouse_id": w["ktm"], "from_account": "1000", "to_account": "1010", "amount": "700"})
+    csv = f"date,description,amount\n{w['date']},Pokhara deposit,500\n{w['date']},Kathmandu deposit,700\n{w['date']},Not matched yet,99\n"
+    rows = {x["description"]: x["id"] for x in client.post("/api/v1/bank-statements", json={"account": "1010", "csv": csv}).json()}
+    for name, doc in [("Pokhara deposit", pkr_move), ("Kathmandu deposit", ktm_move)]:
+        assert client.post(f"/api/v1/bank-statements/{rows[name]}/match", json={"document_id": doc["id"]}).status_code == 200
+    assert {x["description"] for x in client.get("/api/v1/bank-statements").json()} == set(rows)
+    assert {x["description"] for x in owner_view(client, "/api/v1/bank-statements", w["pkr"]).json()} == {"Pokhara deposit"}
+    journals = owner_view(client, "/api/v1/journals", w["pkr"]).json()
+    assert journals and w["ktm_sale"]["id"] not in {x["document_id"] for x in journals}
+    assert {w["ktm_sale"]["id"], w["pkr_sale"]["id"]} <= {x["document_id"] for x in client.get("/api/v1/journals").json()}
+
+
+@pytest.mark.parametrize("role", ["Owner", "Accountant"])
+def test_owner_and_accountant_with_a_warehouse_see_company_reports(client, books, role):
+    w = books
+    company = {path: client.get(path).content for path in ["/api/v1/reports/trial-balance", "/api/v1/reports/aging?kind=sale", "/api/v1/contacts"]}
+    pokhara = {path: owner_view(client, path, w["pkr"]).content for path in company}
+    add_member(client, role, "boss@test.np", w["pkr"])
+    sign_in(client, "boss@test.np")
+    for path in company:
+        assert client.get(path).content == company[path], path
+        assert owner_view(client, path, w["pkr"]).content == pokhara[path], path
+    assert client.get(f"/api/v1/exports/workbook?warehouse={w['ktm']}").headers["content-disposition"].count("Kathmandu warehouse") == 1
+
+
+def test_insights_job_uses_the_requesters_warehouse(client, books):
+    w = books
+    expected = owner_view(client, "/api/v1/insights", w["pkr"]).json()["metrics"]
+    company = client.get("/api/v1/insights").json()["metrics"]
+    assert expected != company
+    narrowed = client.post(f"/api/v1/jobs?warehouse={w['ktm']}", json={"kind": "insights"}).json()["id"]
+    add_member(client, "Viewer", "viewer@test.np", w["pkr"])
+    sign_in(client, "viewer@test.np")
+    own = client.post(f"/api/v1/jobs?warehouse={w['ktm']}", json={"kind": "insights"}).json()["id"]
+    while run_one(client.app.state.session_factory):
+        pass
+    assert client.get(f"/api/v1/jobs/{own}").json()["result"]["metrics"] == expected
+    as_owner(client)
+    assert client.get(f"/api/v1/jobs/{narrowed}").json()["result"]["metrics"] == owner_view(client, "/api/v1/insights", w["ktm"]).json()["metrics"]

@@ -408,9 +408,10 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return {"changed": True}
 
     @app.get("/api/v1/contacts")
-    def contacts(db: DB, user: USER):
+    def contacts(db: DB, user: USER, warehouse: WAREHOUSE):
         result = []
-        owed = reports.contact_balances(db, user.tenant_id) if user.role != "Warehouse" else {}
+        # Scoped to a warehouse, a balance is what the contact owes (or is owed by) that warehouse.
+        owed = reports.contact_balances(db, user.tenant_id, warehouse_id=warehouse) if user.role != "Warehouse" else {}
         for row in db.scalars(select(m.Contact).where(m.Contact.tenant_id == user.tenant_id).order_by(m.Contact.name)):
             if user.role == "Sales" and row.kind == "supplier":
                 continue
@@ -692,17 +693,19 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
 
     @app.get("/api/v1/accounts")
     def accounts(db: DB, user: FIN):
-        return [{"code": code, "name": value[0], "type": value[1]} for code, value in a.ACCOUNTS.items()]
+        advanced = db.get(m.Tenant, user.tenant_id).advanced_accounting
+        return [{"code": code, "name": value[0], "type": value[1]} for code, value in a.ACCOUNTS.items() if advanced or code != "1900"]
 
     @app.get("/api/v1/journals")
-    def journals(db: DB, user: FIN):
+    def journals(db: DB, user: FIN, warehouse: WAREHOUSE):
         result = []
-        for journal in db.scalars(select(m.Journal).where(m.Journal.tenant_id == user.tenant_id).order_by(m.Journal.date.desc()).limit(1000)):
+        query = select(m.Journal).where(m.Journal.tenant_id == user.tenant_id)
+        if warehouse:
+            # Only journals with a line in this warehouse's books, and only those lines.
+            query = query.where(select(m.LedgerLine.id).where(m.LedgerLine.journal_id == m.Journal.id, m.LedgerLine.warehouse_id == warehouse).exists())
+        for journal in db.scalars(query.order_by(m.Journal.date.desc()).limit(1000)):
             line_query = select(m.LedgerLine).where(m.LedgerLine.tenant_id == user.tenant_id, m.LedgerLine.journal_id == journal.id)
-            own = sc.assigned(user)
-            lines = db.scalars(line_query.where(m.LedgerLine.warehouse_id == own) if own else line_query).all()
-            if own and not lines:
-                continue
+            lines = db.scalars(line_query.where(m.LedgerLine.warehouse_id == warehouse) if warehouse else line_query).all()
             result.append({"id": journal.id, "document_id": journal.document_id, "date": str(journal.date), "description": journal.description, "entries": [{"account": x.account, "name": a.ACCOUNTS[x.account][0], "debit": str(x.debit), "credit": str(x.credit), "contact_id": x.contact_id} for x in lines]})
         return result
 
@@ -711,55 +714,49 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             raise HTTPException(422, "Start date must not follow end date")
 
     @app.get("/api/v1/reports/summary")
-    def summary(db: DB, user: FIN, start: date | None = None, end: date | None = None):
+    def summary(db: DB, user: FIN, warehouse: WAREHOUSE, start: date | None = None, end: date | None = None):
         dates(start, end)
-        return reports.summary(db, user.tenant_id, start, end)
+        return reports.summary(db, user.tenant_id, start, end, warehouse_id=warehouse)
 
     @app.get("/api/v1/reports/trial-balance")
-    def trial(db: DB, user: FIN, start: date | None = None, end: date | None = None):
+    def trial(db: DB, user: FIN, warehouse: WAREHOUSE, start: date | None = None, end: date | None = None):
         dates(start, end)
-        return reports.trial_balance(db, user.tenant_id, end, start)
+        return reports.trial_balance(db, user.tenant_id, end, start, warehouse_id=warehouse)
 
     @app.get("/api/v1/reports/financial-statements")
-    def statements(db: DB, user: FIN, start: date | None = None, end: date | None = None):
+    def statements(db: DB, user: FIN, warehouse: WAREHOUSE, start: date | None = None, end: date | None = None):
         dates(start, end)
-        return reports.financial_statements(db, user.tenant_id, start, end)
+        return reports.financial_statements(db, user.tenant_id, start, end, warehouse_id=warehouse)
 
     @app.get("/api/v1/reports/aging")
-    def report_aging(db: DB, user: USER, kind: str = "sale", end: date | None = None):
+    def report_aging(db: DB, user: USER, warehouse: WAREHOUSE, kind: str = "sale", end: date | None = None):
         require(user, READ_COSTS | ({"Sales"} if kind == "sale" else set()))
         if kind not in {"sale", "purchase_bill"}:
             raise HTTPException(422, "Choose sale or purchase_bill")
-        rows = reports.aging(db, user.tenant_id, kind, end)
-        own = sc.assigned(user)
-        if own:
-            # Until the reports take a warehouse (next task), staff see only their own warehouse's invoices.
-            mine = set(db.scalars(select(m.Document.id).where(m.Document.tenant_id == user.tenant_id, m.Document.warehouse_id == own)))
-            rows = [row for row in rows if row["id"] in mine]
-        return rows
+        return reports.aging(db, user.tenant_id, kind, end, warehouse_id=warehouse)
 
     @app.get("/api/v1/reports/margins")
-    def margins(db: DB, user: FIN, start: date | None = None, end: date | None = None):
+    def margins(db: DB, user: FIN, warehouse: WAREHOUSE, start: date | None = None, end: date | None = None):
         dates(start, end)
-        return reports.product_margins(db, user.tenant_id, start, end)
+        return reports.product_margins(db, user.tenant_id, start, end, warehouse_id=warehouse)
 
     @app.get("/api/v1/reports/inventory")
-    def valuation(db: DB, user: FIN, end: date | None = None):
-        return reports.inventory_valuation(db, user.tenant_id, end)
+    def valuation(db: DB, user: FIN, warehouse: WAREHOUSE, end: date | None = None):
+        return reports.inventory_valuation(db, user.tenant_id, end, warehouse_id=warehouse)
 
     @app.get("/api/v1/reports/export")
-    def export(db: DB, user: FIN, kind: str = "trial-balance", start: date | None = None, end: date | None = None):
+    def export(db: DB, user: FIN, warehouse: WAREHOUSE, kind: str = "trial-balance", start: date | None = None, end: date | None = None):
         dates(start, end)
         if kind == "trial-balance":
-            values = reports.trial_balance(db, user.tenant_id, end)
+            values = reports.trial_balance(db, user.tenant_id, end, warehouse_id=warehouse)
         elif kind in {"receivables", "payables"}:
-            values = reports.aging(db, user.tenant_id, "purchase_bill" if kind == "payables" else "sale", end)
+            values = reports.aging(db, user.tenant_id, "purchase_bill" if kind == "payables" else "sale", end, warehouse_id=warehouse)
         elif kind == "inventory":
-            values = reports.inventory_valuation(db, user.tenant_id, end)
+            values = reports.inventory_valuation(db, user.tenant_id, end, warehouse_id=warehouse)
         elif kind == "margins":
-            values = reports.product_margins(db, user.tenant_id, start, end)
+            values = reports.product_margins(db, user.tenant_id, start, end, warehouse_id=warehouse)
         elif kind in {"profit", "balance", "cashflow"}:
-            data = reports.financial_statements(db, user.tenant_id, start, end)
+            data = reports.financial_statements(db, user.tenant_id, start, end, warehouse_id=warehouse)
             if kind == "profit":
                 values = [{"group": group, **row} for group in ["income", "expenses"] for row in data["profit_loss"][group]] + [{"group": "result", "account": "", "name": "Net profit", "amount": data["profit_loss"]["net_profit"]}]
             elif kind == "balance":
@@ -777,19 +774,22 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return Response(content.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
 
     @app.get("/api/v1/exports/workbook", response_class=Response, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}}}})
-    def export_workbook(db: DB, user: USER, company: str = ""):
+    def export_workbook(db: DB, user: USER, warehouse: WAREHOUSE, company: str = ""):
         """Every record and the main reports as one Excel file, for the company's own backups.
         company: the account the browser means to back up. A file kept up to date in the background
         sends it, so it never receives another company's books after someone signs in elsewhere."""
         require(user, FINANCE)
         if company and company != user.tenant_id:
             raise HTTPException(409, "You are now signed in to a different company. Sign in to the company this backup belongs to, then try again.")
-        content = workbook.build(db, user.tenant_id, user.name)
-        a.audit(db, user, "export.workbook", user.tenant_id, {"bytes": len(content)})
-        # The company's own name, so backups of different companies never share a file name.
-        clean = lambda keep: " ".join("".join(c if keep(c) or c in " .&-" else " " for c in db.get(m.Tenant, user.tenant_id).name).split())[:80] or "company"
+        content = workbook.build(db, user.tenant_id, user.name, warehouse_id=warehouse)
+        a.audit(db, user, "export.workbook", user.tenant_id, {"bytes": len(content), **({"warehouse_id": warehouse} if warehouse else {})})
+        # The company's own name, and the warehouse's for one warehouse's books, so different backups never share a file name.
+        names = [db.get(m.Tenant, user.tenant_id).name] + ([db.get(m.Warehouse, warehouse).name] if warehouse else [])
+        clean = lambda name, keep, fallback: " ".join("".join(c if keep(c) or c in " .&-" else " " for c in name).split())[:80] or fallback
+        fallbacks = ["company", "warehouse"]
         file = "Hisaab backup - {} - " + today().isoformat() + ".xlsx"
-        plain, full = file.format(clean(lambda c: c.isascii() and c.isalnum())), file.format(clean(lambda c: c.isprintable() and c not in r'\/:*?"<>|'))
+        plain = file.format(" - ".join(clean(name, lambda c: c.isascii() and c.isalnum(), fallback) for name, fallback in zip(names, fallbacks)))
+        full = file.format(" - ".join(clean(name, lambda c: c.isprintable() and c not in r'\/:*?"<>|', fallback) for name, fallback in zip(names, fallbacks)))
         disposition = f'attachment; filename="{plain}"' + (f"; filename*=UTF-8''{quote(full)}" if full != plain else "")
         return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": disposition,
@@ -833,8 +833,12 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return {"id": batch.id, "committed": batch.committed, "rows": len(batch.rows)}
 
     @app.get("/api/v1/bank-statements")
-    def bank_rows(db: DB, user: FIN):
-        return [{"id": x.id, "account": x.account, "date": str(x.date), "description": x.description, "amount": str(x.amount), "document_id": x.document_id} for x in db.scalars(select(m.BankRow).where(m.BankRow.tenant_id == user.tenant_id).order_by(m.BankRow.date.desc()))]
+    def bank_rows(db: DB, user: FIN, warehouse: WAREHOUSE):
+        query = select(m.BankRow).where(m.BankRow.tenant_id == user.tenant_id)
+        if warehouse:
+            # A statement row belongs to a warehouse through the transaction it is matched to; unmatched rows belong to none.
+            query = query.join(m.Document, m.BankRow.document_id == m.Document.id).where(m.Document.tenant_id == user.tenant_id, sc.document_filter(warehouse))
+        return [{"id": x.id, "account": x.account, "date": str(x.date), "description": x.description, "amount": str(x.amount), "document_id": x.document_id} for x in db.scalars(query.order_by(m.BankRow.date.desc()))]
 
     @app.post("/api/v1/bank-statements", status_code=201)
     def bank_import(data: s.BankImport, db: DB, user: USER):
@@ -875,11 +879,11 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return {"matched": True}
 
     @app.get("/api/v1/insights")
-    def insight_snapshot(db: DB, user: FIN):
-        return insights.snapshot(db, user.tenant_id)
+    def insight_snapshot(db: DB, user: FIN, warehouse: WAREHOUSE):
+        return insights.snapshot(db, user.tenant_id, warehouse)
 
     @app.post("/api/v1/insights/ask")
-    def ask(data: s.AskIn, db: DB, user: FIN):
+    def ask(data: s.AskIn, db: DB, user: FIN, warehouse: WAREHOUSE):
         a.tenant_lock(db, user.tenant_id)
         usage = db.scalar(select(m.AIUsage).where(m.AIUsage.tenant_id == user.tenant_id, m.AIUsage.date == today()))
         if usage is None:
@@ -888,7 +892,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if usage.requests >= settings.ai_daily_limit:
             raise HTTPException(429, "Your daily explanation limit is reached. Numeric insights remain available.")
         usage.requests += 1
-        evidence = insights.snapshot(db, user.tenant_id)
+        evidence = insights.snapshot(db, user.tenant_id, warehouse)
         result = insights.answer(data.question, data.language, evidence)
         db.commit()
         explanation = insights.provider_explanation(settings, data.question, data.language, evidence)
@@ -907,7 +911,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return [{"id": x.id, "action": x.action, "record_id": x.record_id, "details": x.details, "user_id": x.user_id, "user_name": names.get(x.user_id), "created_at": stamp(x.created_at)} for x in rows]
 
     @app.post("/api/v1/jobs", status_code=201)
-    def create_job(data: dict, db: DB, user: FIN):
+    def create_job(data: dict, db: DB, user: FIN, warehouse: WAREHOUSE):
         kind = data.get("kind")
         if kind not in {"insights", "pdf", "import"}:
             raise HTTPException(422, "Choose insights, pdf, or import")
@@ -916,7 +920,10 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if kind == "import":
             require(user, FINANCE)
             a.owned(db, m.ImportBatch, data.get("batch_id"), user.tenant_id)
-        job = m.Job(tenant_id=user.tenant_id, created_by=user.id, kind=kind, payload={k: data[k] for k in ["document_id", "batch_id"] if k in data})
+        payload = {k: data[k] for k in ["document_id", "batch_id"] if k in data}
+        if kind == "insights" and warehouse:
+            payload["warehouse_id"] = warehouse  # the worker also re-applies a staff member's own warehouse
+        job = m.Job(tenant_id=user.tenant_id, created_by=user.id, kind=kind, payload=payload)
         db.add(job)
         db.flush()
         return {"id": job.id, "status": job.status}

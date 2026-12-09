@@ -590,7 +590,8 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         if len(data.entries) < 2:
             raise HTTPException(422, "A journal needs at least two entries")
         for item in data.entries:
-            if item.account not in ACCOUNTS or (item.debit and item.credit):
+            # "Between warehouses" (1900) is only for the Advanced style; Simple users never see it.
+            if item.account not in ACCOUNTS or (item.debit and item.credit) or (item.account == "1900" and not tenant.advanced_accounting):
                 raise HTTPException(422, "Choose a valid account and a debit or credit per line")
             if item.account == "1200":
                 raise HTTPException(422, "Use stock documents to change inventory, preserving ledger reconciliation")

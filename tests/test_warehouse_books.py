@@ -263,3 +263,148 @@ def test_sales_staff_cannot_move_money(client, two_warehouses):
     client.post("/api/v1/auth/login", json={"email": "desk@test.np", "password": "Role-password-2026!"})
     r = client.post("/api/v1/documents", json=cash_move(w))
     assert r.status_code == 403, r.text
+
+
+# Reports per warehouse: each warehouse's books, and "All" is their sum to the paisa.
+
+@pytest.fixture
+def traded(client, two_warehouses):
+    w = two_warehouses
+    w["pkr_sale"] = sale(client, w, w["pkr"])
+    w["ktm_sale"] = sale(client, w, w["ktm"], "3")
+    # Due today in Kathmandu: a second open invoice there, on cash terms.
+    w["ktm_old"] = post(client, {"kind": "sale", "date": w["date"], "due_date": w["date"], "warehouse_id": w["ktm"], "contact_id": w["customer"], "lines": [{"product_id": w["product"], "quantity": "1", "unit_price": "1500"}]})
+    post(client, {"kind": "receipt", "date": w["date"], "contact_id": w["customer"], "amount": "1000", "account": "1000", "allocations": [{"document_id": w["pkr_sale"]["id"], "amount": "1000"}]})
+    post(client, {"kind": "expense", "date": w["date"], "warehouse_id": w["ktm"], "amount": "450", "account": "1000", "expense_account": "6200"})
+    goods = post(client, {"kind": "goods_receipt", "date": w["date"], "warehouse_id": w["pkr"], "contact_id": w["supplier"], "lines": [{"product_id": w["product"], "quantity": "4", "unit_price": "1000"}]})
+    w["pkr_bill"] = post(client, {"kind": "purchase_bill", "date": w["date"], "warehouse_id": w["pkr"], "contact_id": w["supplier"], "reference_id": goods["id"]})
+    post(client, {"kind": "transfer", "date": w["date"], "warehouse_id": w["ktm"], "destination_id": w["pkr"], "lines": [{"product_id": w["product"], "quantity": "5"}]})
+    post(client, cash_move(w, amount="300"))
+    post(client, {"kind": "cash_transfer", "date": w["date"], "warehouse_id": w["pkr"], "from_account": "1000", "to_account": "1010", "amount": "500"})
+    w["all"] = [x["id"] for x in client.get("/api/v1/warehouses").json()]
+    return w
+
+
+def report(client, path, warehouse=None):
+    r = client.get(f"/api/v1/reports/{path}" + (("&" if "?" in path else "?") + f"warehouse={warehouse}" if warehouse else ""))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def add(rows, key, value):
+    totals = defaultdict(D)
+    for row in rows:
+        totals[row[key]] += D(value(row))
+    return {k: v for k, v in totals.items() if v}
+
+
+def test_warehouse_reports_add_up_to_the_company(client, traded):
+    w = traded
+    each = lambda path: [report(client, path, x) for x in w["all"]]
+    signed = lambda row: D(row["debit"]) - D(row["credit"])
+
+    trial = add(report(client, "trial-balance"), "account", signed)
+    assert trial and trial == add([row for rows in each("trial-balance") for row in rows], "account", signed)
+
+    company, parts = report(client, "financial-statements"), each("financial-statements")
+    for group in ["income", "expenses"]:
+        rows = company["profit_loss"][group]
+        assert add(rows, "account", lambda r: r["amount"]) == add([r for p in parts for r in p["profit_loss"][group]], "account", lambda r: r["amount"])
+    assert D(company["profit_loss"]["net_profit"]) == sum(D(p["profit_loss"]["net_profit"]) for p in parts) != 0
+    for key, value in company["cash_flow"].items():
+        assert D(value) == sum(D(p["cash_flow"][key]) for p in parts), key
+
+    for kind in ["sale", "purchase_bill"]:
+        rows = report(client, f"aging?kind={kind}")
+        split = [report(client, f"aging?kind={kind}", x) for x in w["all"]]
+        assert rows and sorted(r["id"] for r in rows) == sorted(r["id"] for p in split for r in p)
+        assert sum(D(r["amount"]) for r in rows) == sum(D(r["amount"]) for p in split for r in p)
+
+    stock = report(client, "inventory")
+    assert sorted(stock, key=lambda r: r["id"]) == sorted([r for p in each("inventory") for r in p], key=lambda r: r["id"])
+    margins = add(report(client, "margins"), "id", lambda r: r["revenue"])
+    assert margins and margins == add([r for p in each("margins") for r in p], "id", lambda r: r["revenue"])
+
+
+def test_each_warehouse_balance_sheet_balances(client, traded):
+    w = traded
+    for warehouse in [None, *w["all"]]:
+        sheet = report(client, "financial-statements", warehouse)["balance_sheet"]
+        assert sheet["balanced"] and sheet["total_assets"] == sheet["total_liabilities_equity"], warehouse
+        assert D(sheet["total_assets"]) == sum(D(r["amount"]) for r in sheet["assets"])
+        trial = report(client, "trial-balance", warehouse)
+        assert sum(D(r["debit"]) for r in trial) == sum(D(r["credit"]) for r in trial), warehouse
+
+
+def test_new_empty_warehouse_reports_are_zero(client, traded):
+    butwal = client.post("/api/v1/warehouses", json={"name": "Butwal warehouse", "branch": "Butwal"}).json()["id"]
+    assert all(r["debit"] == r["credit"] == "0.00" for r in report(client, "trial-balance", butwal))
+    statements = report(client, "financial-statements", butwal)
+    assert statements["profit_loss"]["net_profit"] == "0.00" and statements["balance_sheet"]["balanced"]
+    assert {v for v in statements["cash_flow"].values()} == {"0.00"}
+    for path in ["aging?kind=sale", "aging?kind=purchase_bill", "inventory", "margins"]:
+        assert report(client, path, butwal) == [], path
+    overview = report(client, "summary", butwal)
+    for key in ["cash", "cash_in_hand", "bank", "sales", "net_profit", "receivables", "payables", "inventory_value", "overdue"]:
+        assert overview[key] == "0.00", key
+    assert overview["collections"] == overview["supplier_dues"] == overview["history"] == []
+    assert overview["checks"] == {"journal_balanced": True, "inventory_reconciled": True}
+    insights = client.get(f"/api/v1/insights?warehouse={butwal}")
+    assert insights.status_code == 200 and insights.json()["metrics"]["cash"] == "0.00"
+
+
+def test_summary_cash_is_per_warehouse(client, traded):
+    w = traded
+    with client.app.state.session_factory() as db:
+        ledger = defaultdict(D)
+        for x in db.scalars(select(m.LedgerLine).where(m.LedgerLine.warehouse_id == w["pkr"])):
+            ledger[x.account] += x.debit - x.credit
+    overview = report(client, "summary", w["pkr"])
+    assert D(overview["cash_in_hand"]) == ledger["1000"] != 0
+    assert D(overview["bank"]) == ledger["1010"] == D("500")
+    assert D(overview["cash"]) == ledger["1000"] + ledger["1010"]
+    assert D(overview["receivables"]) == ledger["1100"]
+    assert {x["id"] for x in overview["collections"]} == {w["pkr_sale"]["id"]}
+    assert overview["checks"] == {"journal_balanced": True, "inventory_reconciled": True}
+    company = report(client, "summary")
+    assert D(company["cash"]) == sum(D(report(client, "summary", x)["cash"]) for x in w["all"])
+
+
+def test_scoped_backup_has_only_that_warehouse(client, traded):
+    import io
+    from openpyxl import load_workbook
+    from api.calendar import today
+    w = traded
+    r = client.get(f"/api/v1/exports/workbook?warehouse={w['pkr']}")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-disposition"] == f'attachment; filename="Hisaab backup - Test Traders - Pokhara warehouse - {today().isoformat()}.xlsx"'
+    book = load_workbook(io.BytesIO(r.content))
+    numbers = {row[2] for row in book["Transactions"].iter_rows(min_row=2, values_only=True)}
+    assert w["pkr_sale"]["number"] in numbers and w["ktm_sale"]["number"] not in numbers and w["ktm_old"]["number"] not in numbers
+    with client.app.state.session_factory() as db:
+        debit = sum((x.debit for x in db.scalars(select(m.LedgerLine).where(m.LedgerLine.warehouse_id == w["pkr"]))), D(0))
+    journal = list(book["Journal"].iter_rows(min_row=2, values_only=True))
+    assert D(str(journal[-1][6])).quantize(D("0.01")) == debit
+    receivables = [row[0] for row in book["Receivables"].iter_rows(min_row=2, values_only=True)]
+    assert receivables == [w["pkr_sale"]["number"], "Total"]
+    assert ("Warehouse", "Pokhara warehouse") in {tuple(row[:2]) for row in book["About this backup"].iter_rows(values_only=True)}
+    stock = {row[2] for row in book["Stock"].iter_rows(min_row=2, values_only=True)} - {None}
+    assert stock == {"Pokhara warehouse"}
+    # Unscoped keeps the company-only name.
+    assert client.get("/api/v1/exports/workbook").headers["content-disposition"] == f'attachment; filename="Hisaab backup - Test Traders - {today().isoformat()}.xlsx"'
+
+
+def test_between_warehouses_account_follows_the_accounting_style(client, traded):
+    w = traded
+    assert "1900" not in {x["code"] for x in client.get("/api/v1/accounts").json()}
+    assert "1900" not in {x["account"] for x in report(client, "trial-balance")}
+    assert "1900" not in {x["account"] for x in report(client, "financial-statements")["balance_sheet"]["assets"]}
+    doc = draft(client, {"kind": "journal", "date": w["date"], "warehouse_id": w["pkr"], "entries": [{"account": "1900", "debit": "100"}, {"account": "1000", "credit": "100"}]})
+    r = try_post(client, doc["id"])
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "Choose a valid account and a debit or credit per line"
+    assert client.put("/api/v1/company/accounting-style", json={"advanced": True}).status_code == 200
+    assert "1900" in {x["code"] for x in client.get("/api/v1/accounts").json()}
+    assert "1900" in {x["account"] for x in report(client, "trial-balance")}
+    assert "1900" in {x["account"] for x in report(client, "financial-statements")["balance_sheet"]["assets"]}
+    assert try_post(client, doc["id"]).status_code == 200
