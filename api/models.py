@@ -45,6 +45,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(String(20), default="Owner")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # The warehouse this person works in; None means all warehouses.
+    warehouse_id: Mapped[str | None] = mapped_column(ForeignKey("warehouses.id"), nullable=True)
 
 
 class AuthSession(Base):
@@ -180,6 +182,8 @@ class LedgerLine(Base):
     debit: Mapped[Decimal] = mapped_column(Numeric(20, 2), default=0)
     credit: Mapped[Decimal] = mapped_column(Numeric(20, 2), default=0)
     contact_id: Mapped[str | None] = mapped_column(ForeignKey("contacts.id"), nullable=True)
+    # Where the entry happened; a two-warehouse document (transfer) has lines on each side.
+    warehouse_id: Mapped[str] = mapped_column(ForeignKey("warehouses.id"), index=True)
 
 
 class Allocation(Base):

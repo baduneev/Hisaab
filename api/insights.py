@@ -10,25 +10,27 @@ from .calendar import today
 from .accounting import ZERO, money
 
 
-def snapshot(db, tenant_id):
-    current = reports.summary(db, tenant_id)
+def snapshot(db, tenant_id, warehouse_id=None):
+    """Insights for the company, or for one warehouse's books when warehouse_id is given."""
+    current = reports.summary(db, tenant_id, warehouse_id=warehouse_id)
     end = today()
     prior_end = end.replace(day=1) - timedelta(days=1)
     elapsed_days = end.day
     prior_day = min(elapsed_days, prior_end.day)
-    previous = reports.summary(db, tenant_id, prior_end.replace(day=1), prior_end.replace(day=prior_day))
+    previous = reports.summary(db, tenant_id, prior_end.replace(day=1), prior_end.replace(day=prior_day), warehouse_id=warehouse_id)
     cards = []
     overdue = sorted([x for x in current["collections"] if x["days_overdue"] > 0], key=lambda x: Decimal(x["amount"]), reverse=True)
     if overdue:
         cards.append({"id": "collections", "title": "Put overdue collections first", "title_ne": "भाका नाघेको रकम उठाउन प्राथमिकता दिनुहोस्", "description": f"{len(overdue)} invoices are overdue. Review the largest balances and confirm a payment date with each customer.", "description_ne": f"{len(overdue)} बीजकको भाका नाघेको छ। ठूलो बाँकी रकमबाट सुरु गरी भुक्तानी मिति निश्चित गर्नुहोस्।", "amount": current["overdue"], "metric": "Overdue receivables", "severity": "attention", "href": "/reports?tab=receivables", "evidence": [{"label": x["number"], "amount": x["amount"], "href": x["href"]} for x in overdue[:5]]})
     if current["stock_alerts"]:
         cards.append({"id": "reorder", "title": "Review your next purchase", "title_ne": "अर्को खरिदको योजना समीक्षा गर्नुहोस्", "description": "These products are at or below your chosen reorder level. Check demand and supplier lead times before buying.", "description_ne": "यी वस्तुको मौज्दात तोकिएको न्यूनतमभन्दा कम छ। खरिदअघि माग र आपूर्तिको समय हेर्नुहोस्।", "amount": str(len(current["stock_alerts"])), "metric": "Products below reorder level", "severity": "attention", "href": "/inventory?low=true", "evidence": [{"label": x["name"], "amount": x["quantity"], "href": x["href"]} for x in current["stock_alerts"][:5]]})
-    margins = reports.product_margins(db, tenant_id, end.replace(day=1), end)
-    previous_margins = {x["id"]: x for x in reports.product_margins(db, tenant_id, prior_end.replace(day=1), prior_end.replace(day=prior_day))}
+    margins = reports.product_margins(db, tenant_id, end.replace(day=1), end, warehouse_id=warehouse_id)
+    previous_margins = {x["id"]: x for x in reports.product_margins(db, tenant_id, prior_end.replace(day=1), prior_end.replace(day=prior_day), warehouse_id=warehouse_id)}
     falling = [x for x in margins if x["id"] in previous_margins and x["margin"] is not None and previous_margins[x["id"]]["margin"] is not None and Decimal(x["margin"]) < Decimal(previous_margins[x["id"]]["margin"])]
     if falling:
         cards.append({"id": "margins", "title": "Check products with lower margins", "title_ne": "नाफा घटेका वस्तु जाँच गर्नुहोस्", "description": "Margins fell against the comparable days last month. Inspect selling prices, discounts, and purchase costs before changing strategy.", "description_ne": "गत महिनाको समान अवधिको तुलनामा नाफाको दर घटेको छ। बिक्री मूल्य, छुट र खरिद लागत जाँच गर्नुहोस्।", "amount": str(len(falling)), "metric": "Products with falling margins", "severity": "attention", "href": "/reports?tab=margins", "evidence": [{"label": x["name"], "amount": x["margin"], "href": "/reports?tab=margins"} for x in falling[:5]]})
-    all_sales = db.scalars(select(m.Document).where(m.Document.tenant_id == tenant_id, m.Document.kind == "sale", m.Document.status == "posted", m.Document.date >= end.replace(day=1), m.Document.date <= end)).all()
+    sales_query = select(m.Document).where(m.Document.tenant_id == tenant_id, m.Document.kind == "sale", m.Document.status == "posted", m.Document.date >= end.replace(day=1), m.Document.date <= end)
+    all_sales = db.scalars(sales_query.where(m.Document.warehouse_id == warehouse_id) if warehouse_id else sales_query).all()
     by_customer = {}
     for doc in all_sales:
         by_customer[doc.contact_id] = by_customer.get(doc.contact_id, ZERO) + doc.total
@@ -39,7 +41,8 @@ def snapshot(db, tenant_id):
         if share >= 40:
             cards.append({"id": "concentration", "title": "Watch customer concentration", "title_ne": "ग्राहकमा बिक्रीको निर्भरता हेर्नुहोस्", "description": "A large share of this month's invoiced sales comes from one customer. Review their credit exposure and diversify prospecting.", "description_ne": "यस महिनाको बिक्रीमा एक ग्राहकको ठूलो हिस्सा छ। उधारो जोखिम जाँच गरी नयाँ ग्राहक खोज्नुहोस्।", "amount": str(share), "metric": "Largest customer's sales share (%)", "severity": "info", "href": f"/contacts/{largest_id}", "evidence": [{"label": "Customer transaction history", "amount": str(money(largest)), "href": f"/contacts/{largest_id}"}]})
     cutoff = end - timedelta(days=60)
-    stocks = db.scalars(select(m.Stock).where(m.Stock.tenant_id == tenant_id, m.Stock.quantity > 0)).all()
+    stock_query = select(m.Stock).where(m.Stock.tenant_id == tenant_id, m.Stock.quantity > 0)
+    stocks = db.scalars(stock_query.where(m.Stock.warehouse_id == warehouse_id) if warehouse_id else stock_query).all()
     slow = []
     for stock in stocks:
         recent = db.scalar(select(m.StockMovement.id).join(m.Document, m.StockMovement.document_id == m.Document.id).where(m.StockMovement.tenant_id == tenant_id, m.StockMovement.product_id == stock.product_id, m.StockMovement.warehouse_id == stock.warehouse_id, m.StockMovement.date >= cutoff, m.Document.kind == "sale").limit(1))

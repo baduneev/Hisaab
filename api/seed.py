@@ -35,14 +35,17 @@ def seed_demo(db):
     db.flush()
     start = today().replace(day=1) - timedelta(days=65)
     counter = 0
-    def post(kind, day, **payload):
+    def post(kind, day, warehouse=main, **payload):
         nonlocal counter
         counter += 1
-        data = DocumentIn.model_validate({"kind": kind, "date": str(day), "warehouse_id": main.id, **payload})
+        data = DocumentIn.model_validate({"kind": kind, "date": str(day), "warehouse_id": warehouse.id, **payload})
         doc = create_document(db, owner, data)
         return post_document(db, owner, doc.id, f"demo-seed-{counter:05d}")
     post("opening_balance", start, entries=[{"account": "1000", "debit": "125000"}, {"account": "1010", "debit": "480000"}, {"account": "3000", "credit": "605000"}])
     post("opening_stock", start, lines=[{"product_id": p.id, "quantity": str(qty), "unit_price": str(cost)} for p, qty, cost in zip(products, [250, 600, 400, 120, 450, 200], [1700, 205, 145, 280, 85, 330])])
+    # Pokhara opens with its own cash and shelf stock, so its sales never draw on Kathmandu's books.
+    post("opening_balance", start, warehouse=branch, entries=[{"account": "1000", "debit": "40000"}, {"account": "1010", "debit": "90000"}, {"account": "3000", "credit": "130000"}])
+    post("opening_stock", start, warehouse=branch, lines=[{"product_id": p.id, "quantity": str(qty), "unit_price": str(cost)} for p, qty, cost in zip(products[:3], [60, 150, 100], [1700, 205, 145])])
     for day_offset in range(1, (today() - start).days + 1, 3):
         day = start + timedelta(days=day_offset)
         if day_offset % 18 == 1:
@@ -52,12 +55,16 @@ def seed_demo(db):
                 post("payment", day, contact_id=supplier.id, amount=str(bill.total), account="1010", allocations=[{"document_id": bill.id, "amount": str(bill.total)}])
         customer = customers[(day_offset // 3) % len(customers)]
         items = [{"product_id": p.id, "quantity": str((day_offset + i) % 6 + 2), "unit_price": str(p.sale_price)} for i, p in enumerate(products[:3])]
-        invoice = post("sale", day, contact_id=customer.id, lines=items)
+        # Every third sale is rung up at Pokhara; its receipt lands there with the invoice.
+        site = branch if (day_offset // 3) % 3 == 2 else main
+        invoice = post("sale", day, warehouse=site, contact_id=customer.id, lines=items)
         if day_offset % 4 != 0 and day < today() - timedelta(days=5):
             amount = invoice.total if day_offset % 5 else invoice.total / 2
-            post("receipt", day, contact_id=customer.id, amount=str(amount), account="1010" if day_offset % 2 else "1000", allocations=[{"document_id": invoice.id, "amount": str(amount)}])
+            post("receipt", day, warehouse=site, contact_id=customer.id, amount=str(amount), account="1010" if day_offset % 2 else "1000", allocations=[{"document_id": invoice.id, "amount": str(amount)}])
     post("expense", today(), amount="18500", expense_account="6100", notes="Warehouse rent and utilities", account="1010")
     post("expense", today(), amount="4600", expense_account="6200", notes="Local delivery expenses")
+    post("expense", today(), warehouse=branch, amount="6200", expense_account="6200", notes="Pokhara delivery expenses")
+    post("cash_transfer", today(), warehouse=branch, destination_id=main.id, from_account="1000", to_account="1010", amount="25000", notes="Pokhara takings to Kathmandu")
     post("transfer", today(), destination_id=branch.id, lines=[{"product_id": products[0].id, "quantity": "30"}, {"product_id": products[1].id, "quantity": "50"}])
     # Reorder thresholds are explicit demo settings, displayed as sample data.
     products[0].reorder_level = 230

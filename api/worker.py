@@ -9,6 +9,7 @@ from .config import settings
 from .accounting import owned, tenant_lock
 from .security import READ_COSTS
 from .pdf import invoice_pdf
+from .scope import assigned, visible
 
 logger = logging.getLogger("hisaab.worker")
 
@@ -28,9 +29,15 @@ def run_one(factory):
             with db.begin_nested():
                 if job.kind == "insights":
                     tenant_lock(db, job.tenant_id)
-                    job.result = insights.snapshot(db, job.tenant_id)
+                    # The requester's warehouse as it is now, else the one they were viewing when they asked.
+                    warehouse_id = assigned(user) or job.payload.get("warehouse_id")
+                    # Kept with the result, so it is only shown to someone who still works in that warehouse.
+                    job.result = {**insights.snapshot(db, job.tenant_id, warehouse_id), "warehouse_id": warehouse_id}
                 elif job.kind == "pdf":
                     doc = owned(db, m.Document, job.payload["document_id"], job.tenant_id)
+                    if not visible(user, doc):
+                        # Their warehouse may have changed since the job was queued.
+                        raise ValueError("The document is outside the requester's warehouse")
                     tenant = db.get(m.Tenant, job.tenant_id)
                     contact = owned(db, m.Contact, doc.contact_id, job.tenant_id) if doc.contact_id else None
                     job.result = {"pdf_base64": base64.b64encode(invoice_pdf(tenant, doc, contact)).decode()}

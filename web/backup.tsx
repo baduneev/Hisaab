@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
-import { ApiError } from './api';
+import { ApiError, withWarehouse } from './api';
 import { useApp } from './context';
 import { Button, ErrorNotice, Modal } from './components';
 
@@ -43,8 +43,19 @@ const forget = (key: string) => store('readwrite', s => s.delete(key));
 /* Today's date in Nepal (YYYY-MM-DD), whatever the computer's time zone: books and backups follow Nepal days. */
 const nepalDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
-async function fetchWorkbook(): Promise<Blob> {
-  const response = await fetch('/api/v1/exports/workbook', { credentials: 'same-origin' });
+/* The file name the server chose: the company's name and the Nepal day, so backups of different companies never share a name. */
+function fileName(disposition: string | null) {
+  const utf8 = disposition?.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8) { try { return decodeURIComponent(utf8[1]); } catch { /* fall through to the plain name */ } }
+  return disposition?.match(/filename="([^"]+)"/i)?.[1] ?? `Hisaab backup ${nepalDate()}.xlsx`;
+}
+
+/* company: the account this backup is for. The server refuses if the browser is now signed in to another company,
+   so a file kept up to date for one company is never overwritten with another company's books. */
+async function fetchWorkbook(company: string, followView = false): Promise<{ blob: Blob; name: string }> {
+  // The file kept up to date on this computer always holds every warehouse; only a download follows the warehouse being viewed.
+  const path = `/exports/workbook?company=${encodeURIComponent(company)}`;
+  const response = await fetch('/api/v1' + (followView ? withWarehouse(path) : path), { credentials: 'same-origin' });
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event('hisaab:session-expired'));
     const body = await response.json().catch(() => ({}));
@@ -53,7 +64,7 @@ async function fetchWorkbook(): Promise<Blob> {
   const blob = await response.blob();
   // Never overwrite a good backup with something that isn't a workbook (an error page, for example).
   if (!response.headers.get('content-type')?.startsWith(XLSX) || blob.size < 1000) throw new ApiError(502, 'The server didn’t send an Excel file. Your existing backup was left as it was.');
-  return blob;
+  return { blob, name: fileName(response.headers.get('content-disposition')) };
 }
 
 function describeWriteError(error: unknown) {
@@ -95,7 +106,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
         if (await current.handle.queryPermission({ mode: 'readwrite' }) !== 'granted') { setSaved(current); setStatus('paused'); return; }
         setStatus('saving');
         try {
-          const blob = await fetchWorkbook();
+          const { blob } = await fetchWorkbook(me.tenant_id);
           const writable = await current.handle.createWritable();
           await writable.write(blob);
           await writable.close();
@@ -110,7 +121,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
       if (navigator.locks) await navigator.locks.request(`hisaab-backup-${key}`, { ifAvailable: true }, lock => lock ? run() : undefined);
       else await run();
     } finally { busy.current = false; }
-  }, [key]);
+  }, [key, me.tenant_id]);
 
   // Load the remembered file, then check every minute (and when the tab comes back) whether a backup is due.
   useEffect(() => {
@@ -137,7 +148,7 @@ export function BackupProvider({ children }: { children: ReactNode }) {
       const picker = (window as unknown as { showSaveFilePicker: Picker }).showSaveFilePicker;
       let handle: FileHandle;
       try {
-        handle = await picker({ suggestedName: 'Hisaab backup.xlsx', types: [{ description: 'Excel workbook', accept: { [XLSX]: ['.xlsx'] } }] });
+        handle = await picker({ suggestedName: `Hisaab backup - ${me.company.name.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.xlsx`, types: [{ description: 'Excel workbook', accept: { [XLSX]: ['.xlsx'] } }] });
       } catch { return; } // the person closed the file picker
       const next: Saved = { handle, name: handle.name, interval };
       await keep(key, next); setSaved(next); setStatus('on');
@@ -185,7 +196,8 @@ export function BackupButton() {
 
 function BackupDialog({ onClose }: { onClose: () => void }) {
   const backup = useBackup()!;
-  const { t } = useApp();
+  const { t, me, warehouse } = useApp();
+  const viewed = me.warehouses.find(w => w.id === warehouse)?.name;
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [interval, chooseInterval] = useState<Interval>(backup.saved?.interval ?? 'hourly');
@@ -195,8 +207,9 @@ function BackupDialog({ onClose }: { onClose: () => void }) {
   async function download() {
     setDownloading(true); setDownloadError(null);
     try {
-      const url = URL.createObjectURL(await fetchWorkbook());
-      const link = Object.assign(document.createElement('a'), { href: url, download: `Hisaab backup ${nepalDate()}.xlsx` });
+      const { blob, name } = await fetchWorkbook(me.tenant_id, true);
+      const url = URL.createObjectURL(blob);
+      const link = Object.assign(document.createElement('a'), { href: url, download: name });
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (error) { setDownloadError(error); } finally { setDownloading(false); }
@@ -209,6 +222,7 @@ function BackupDialog({ onClose }: { onClose: () => void }) {
       <section>
         <h3>{t('Download a copy now', 'अहिले प्रति डाउनलोड गर्नुहोस्')}</h3>
         <p>{t('One Excel file with every record and the main reports: contacts, products, stock, transactions and their lines, the journal, trial balance, profit and loss, balance sheet, receivables and payables.', 'सबै अभिलेख र मुख्य प्रतिवेदन एउटै एक्सेल फाइलमा।')}</p>
+        {viewed && <p className="backup-note">{t(`You are viewing ${viewed}, so this download covers ${viewed} only. The file kept updated below always holds every warehouse.`, `तपाईं ${viewed} हेर्दै हुनुहुन्छ, त्यसैले यो डाउनलोडमा ${viewed} मात्र छ। तल अद्यावधिक राखिने फाइलमा सबै गोदाम हुन्छन्।`)}</p>}
         <ErrorNotice error={downloadError}/>
         <Button type="button" busy={downloading} onClick={download}>{!downloading && <Download size={17}/>}{downloading ? t('Preparing file…', 'फाइल तयार हुँदै…') : t('Download Excel file', 'एक्सेल फाइल डाउनलोड')}</Button>
       </section>

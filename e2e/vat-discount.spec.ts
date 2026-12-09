@@ -21,6 +21,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Password', { exact: true }).fill('Hisaab-demo-2026!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await page.getByLabel('Viewing warehouse').selectOption({ label: 'Kathmandu warehouse' });
   await setVat(page, true);
 });
 

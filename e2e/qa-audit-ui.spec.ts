@@ -8,6 +8,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill('Hisaab-demo-2026!');
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/v1/auth/login') && r.ok()), page.getByRole('button', { name: 'Sign in', exact: true }).click()]);
   await page.waitForLoadState('networkidle');
+  await page.getByLabel('Viewing warehouse').selectOption({ label: 'Kathmandu warehouse' });
 }
 
 async function setVat(page: Page, on: boolean) {
@@ -205,10 +206,28 @@ test('BUG-002: a returned paid sale can be refunded to the customer', async ({ p
   expect((await (await page.request.get(`/api/v1/contacts/${customer.id}/statement`)).json()).balance).toBe('0.00');
 });
 
-test('BUG-011: a backup made just after midnight in Nepal is named for that Nepal day', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-12-08T18:45:00Z') });  // 00:30 on 9 Dec in Nepal, still 8 Dec in UTC
+test('Excel backup belongs to the signed-in company and is named after it', async ({ page }) => {
   await signIn(page);
+  const me = await (await page.request.get('/api/v1/me')).json();
+  await page.getByLabel('Viewing warehouse').selectOption({ label: 'All warehouses' });
   await page.getByRole('button', { name: 'Excel backup' }).first().click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download Excel file' }).click()]);
-  expect(download.suggestedFilename()).toBe('Hisaab backup 2026-12-09.xlsx');
+  const [download, request] = await Promise.all([
+    page.waitForEvent('download'),
+    page.waitForRequest(r => r.url().includes('/api/v1/exports/workbook')),
+    page.getByRole('button', { name: 'Download Excel file' }).click(),
+  ]);
+  expect(new URL(request.url()).searchParams.get('company')).toBe(me.tenant_id);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(new Date());  // the Nepal day, from the server
+  expect(download.suggestedFilename()).toBe(`Hisaab backup - ${me.company.name} - ${today}.xlsx`);
+});
+
+test('Excel backup is refused, with a reason, when another company is now signed in', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/v1/exports/workbook*', route => route.fulfill({ status: 409, contentType: 'application/json',
+    body: JSON.stringify({ detail: 'You are now signed in to a different company. Sign in to the company this backup belongs to, then try again.' }) }));
+  await page.getByRole('button', { name: 'Excel backup' }).first().click();
+  let downloaded = false; page.on('download', () => { downloaded = true; });
+  await page.getByRole('button', { name: 'Download Excel file' }).click();
+  await expect(page.getByRole('dialog')).toContainText('signed in to a different company');
+  expect(downloaded).toBe(false);
 });

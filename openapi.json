@@ -338,6 +338,22 @@
         }
       }
     },
+    "/api/v1/company/warehouse-notice/dismiss": {
+      "post": {
+        "summary": "Dismiss Warehouse Notice",
+        "operationId": "dismiss_warehouse_notice_api_v1_company_warehouse_notice_dismiss_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "summary": "Users",
@@ -522,12 +538,34 @@
       "get": {
         "summary": "Contacts",
         "operationId": "contacts_api_v1_contacts_get",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -537,14 +575,14 @@
         "summary": "Add Contact",
         "operationId": "add_contact_api_v1_contacts_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ContactIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -597,6 +635,16 @@
             "schema": {
               "type": "string",
               "title": "Contact Id"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
             }
           }
         ],
@@ -773,12 +821,34 @@
       "get": {
         "summary": "Stock",
         "operationId": "stock_api_v1_stock_get",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -804,6 +874,16 @@
                 }
               ],
               "title": "Product Id"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
             }
           }
         ],
@@ -887,6 +967,16 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
             }
           }
         ],
@@ -1362,12 +1452,34 @@
       "get": {
         "summary": "Journals",
         "operationId": "journals_api_v1_journals_get",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -1411,6 +1523,16 @@
                 }
               ],
               "title": "End"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
             }
           }
         ],
@@ -1474,6 +1596,16 @@
               ],
               "title": "End"
             }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
           }
         ],
         "responses": {
@@ -1536,6 +1668,16 @@
               ],
               "title": "End"
             }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
           }
         ],
         "responses": {
@@ -1590,6 +1732,16 @@
                 }
               ],
               "title": "End"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
             }
           }
         ],
@@ -1653,6 +1805,16 @@
               ],
               "title": "End"
             }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
           }
         ],
         "responses": {
@@ -1697,6 +1859,16 @@
                 }
               ],
               "title": "End"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
             }
           }
         ],
@@ -1770,6 +1942,16 @@
               ],
               "title": "End"
             }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
           }
         ],
         "responses": {
@@ -1797,13 +1979,45 @@
     "/api/v1/exports/workbook": {
       "get": {
         "summary": "Export Workbook",
-        "description": "Every record and the main reports as one Excel file, for the company's own backups.",
+        "description": "Every record and the main reports as one Excel file, for the company's own backups.\ncompany: the account the browser means to back up. A file kept up to date in the background\nsends it, so it never receives another company's books after someone signs in elsewhere.",
         "operationId": "export_workbook_api_v1_exports_workbook_get",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Company"
+            }
+          },
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
             }
           }
         }
@@ -2063,12 +2277,34 @@
       "get": {
         "summary": "Bank Rows",
         "operationId": "bank_rows_api_v1_bank_statements_get",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -2078,14 +2314,14 @@
         "summary": "Bank Import",
         "operationId": "bank_import_api_v1_bank_statements_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/BankImport"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -2160,12 +2396,34 @@
       "get": {
         "summary": "Insight Snapshot",
         "operationId": "insight_snapshot_api_v1_insights_get",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -2176,15 +2434,27 @@
       "post": {
         "summary": "Ask",
         "operationId": "ask_api_v1_insights_ask_post",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AskIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -2228,17 +2498,29 @@
       "post": {
         "summary": "Create Job",
         "operationId": "create_job_api_v1_jobs_post",
+        "parameters": [
+          {
+            "name": "warehouse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Warehouse"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
                 "type": "object",
+                "additionalProperties": true,
                 "title": "Data"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -2537,7 +2819,8 @@
               "opening_balance",
               "opening_stock",
               "stock_adjustment",
-              "transfer"
+              "transfer",
+              "cash_transfer"
             ],
             "title": "Kind"
           },
@@ -2675,6 +2958,24 @@
             "title": "Account",
             "default": "1000"
           },
+          "from_account": {
+            "type": "string",
+            "enum": [
+              "1000",
+              "1010"
+            ],
+            "title": "From Account",
+            "default": "1000"
+          },
+          "to_account": {
+            "type": "string",
+            "enum": [
+              "1000",
+              "1010"
+            ],
+            "title": "To Account",
+            "default": "1010"
+          },
           "expense_account": {
             "type": "string",
             "enum": [
@@ -2732,7 +3033,8 @@
               "opening_balance",
               "opening_stock",
               "stock_adjustment",
-              "transfer"
+              "transfer",
+              "cash_transfer"
             ],
             "title": "Kind"
           },
@@ -2964,6 +3266,17 @@
               }
             ],
             "title": "Contact Id"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "additionalProperties": false,
@@ -3002,6 +3315,17 @@
             "type": "string",
             "maxLength": 2000000,
             "title": "Csv"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "additionalProperties": false,
@@ -3523,6 +3847,18 @@
               "Viewer"
             ],
             "title": "Role"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "additionalProperties": false,
@@ -3565,6 +3901,18 @@
               }
             ],
             "title": "Active"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "additionalProperties": false,

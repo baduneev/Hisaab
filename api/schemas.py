@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Money = Annotated[Decimal, Field(ge=0, le=Decimal("99999999999"), max_digits=18, decimal_places=2, allow_inf_nan=False)]
 Quantity = Annotated[Decimal, Field(gt=0, le=Decimal("999999999"), max_digits=16, decimal_places=4, allow_inf_nan=False)]
 Role = Literal["Owner", "Accountant", "Sales", "Warehouse", "Viewer"]
-Kind = Literal["sale", "quotation", "purchase_order", "goods_receipt", "purchase_bill", "sale_return", "purchase_return", "receipt", "payment", "expense", "journal", "opening_balance", "opening_stock", "stock_adjustment", "transfer"]
+Kind = Literal["sale", "quotation", "purchase_order", "goods_receipt", "purchase_bill", "sale_return", "purchase_return", "receipt", "payment", "expense", "journal", "opening_balance", "opening_stock", "stock_adjustment", "transfer", "cash_transfer"]
 
 
 class Input(BaseModel):
@@ -42,11 +42,15 @@ class UserIn(Input):
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     password: str = Field(min_length=12, max_length=128)
     role: Role
+    # The warehouse a Sales, Warehouse or Viewer member works in; empty means all.
+    warehouse_id: str | None = Field(default=None, max_length=36)
 
 
 class UserUpdate(Input):
     role: Role | None = None
     active: bool | None = None
+    # The warehouse this person works in; null means all warehouses. Sent only to change it.
+    warehouse_id: str | None = Field(default=None, max_length=36)
 
 
 class PasswordReset(Input):
@@ -131,6 +135,8 @@ class Entry(Input):
     debit: Money = Decimal("0")
     credit: Money = Decimal("0")
     contact_id: str | None = None
+    # Advanced journals: the warehouse whose books this line goes in. Empty means the form's warehouse.
+    warehouse_id: str | None = None
 
 
 class AllocationIn(Input):
@@ -159,6 +165,9 @@ class DocumentIn(Input):
     allocations: list[AllocationIn] = Field(default_factory=list, max_length=200)
     amount: Money = Decimal("0")
     account: Literal["1000", "1010"] = "1000"
+    # Move money between warehouses: cash or bank it leaves, and the one it lands in. The warehouse is the source; destination_id the destination.
+    from_account: Literal["1000", "1010"] = "1000"
+    to_account: Literal["1000", "1010"] = "1010"
     expense_account: Literal["6000", "6100", "6200"] = "6000"
     adjustment: Literal["increase", "decrease"] = "increase"
     notes: str = Field(default="", max_length=2000)
@@ -223,6 +232,8 @@ class AccountingStyleIn(Input):
 class ImportIn(Input):
     kind: Literal["products", "contacts", "opening_stock", "opening_balances"]
     csv: str = Field(max_length=2_000_000)
+    # Opening balances: the warehouse whose books they open. Empty means the company's first warehouse.
+    warehouse_id: str | None = None
 
 
 class BankImport(Input):

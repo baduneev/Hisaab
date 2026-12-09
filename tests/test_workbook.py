@@ -16,7 +16,7 @@ def download(client):
     r = client.get("/api/v1/exports/workbook")
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == XLSX
-    assert r.headers["content-disposition"].startswith('attachment; filename="hisaab-backup-')
+    assert r.headers["content-disposition"].startswith('attachment; filename="Hisaab backup - ')
     return load_workbook(io.BytesIO(r.content))
 
 
@@ -81,3 +81,39 @@ def test_each_export_is_audited(client):
     download(client)
     actions = client.app.state.session_factory().scalars(select(m.Audit.action)).all()
     assert "export.workbook" in actions
+
+
+def test_backup_file_is_named_after_the_company_and_the_nepal_day(client):
+    from api.calendar import today
+    r = client.get("/api/v1/exports/workbook")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-disposition"] == f'attachment; filename="Hisaab backup - Test Traders - {today().isoformat()}.xlsx"'
+
+
+def test_backup_for_one_company_is_refused_while_another_is_signed_in(client):
+    me = client.get("/api/v1/me").json()
+    assert client.get(f"/api/v1/exports/workbook?company={me['tenant_id']}").status_code == 200
+    other = TestClient(client.app)
+    r = other.post("/api/v1/auth/register", json={"company": "Rival Traders", "name": "Rival Owner", "email": "owner@rival.np", "password": "Rival-password-2026!"})
+    assert r.status_code == 201, r.text
+    refused = other.get(f"/api/v1/exports/workbook?company={me['tenant_id']}")
+    assert refused.status_code == 409
+    assert "Test Traders" not in refused.text and "different company" in refused.json()["detail"]
+
+
+def test_backup_file_name_keeps_only_safe_characters(client):
+    other = TestClient(client.app)
+    assert other.post("/api/v1/auth/register", json={"company": 'Ram/Sita "Best" Pasal: Ktm', "name": "Ram", "email": "r@ram.np", "password": "Rival-password-2026!"}).status_code == 201
+    name = other.get("/api/v1/exports/workbook").headers["content-disposition"]
+    assert name.startswith('attachment; filename="Hisaab backup - Ram Sita Best Pasal Ktm - ')
+
+
+def test_backup_file_name_works_for_a_company_named_in_nepali(client):
+    from urllib.parse import quote
+    other = TestClient(client.app)
+    assert other.post("/api/v1/auth/register", json={"company": "राम किराना पसल", "name": "Ram", "email": "r@kirana.np", "password": "Rival-password-2026!"}).status_code == 201
+    r = other.get("/api/v1/exports/workbook")
+    assert r.status_code == 200, r.text
+    header = r.headers["content-disposition"]
+    assert 'filename="Hisaab backup - company - ' in header
+    assert "filename*=UTF-8''" + quote("Hisaab backup - राम किराना पसल - ") in header

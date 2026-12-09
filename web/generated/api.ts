@@ -203,6 +203,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/company/warehouse-notice/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Warehouse Notice */
+        post: operations["dismiss_warehouse_notice_api_v1_company_warehouse_notice_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -722,6 +739,8 @@ export interface paths {
         /**
          * Export Workbook
          * @description Every record and the main reports as one Excel file, for the company's own backups.
+         *     company: the account the browser means to back up. A file kept up to date in the background
+         *     sends it, so it never receives another company's books after someone signs in elsewhere.
          */
         get: operations["export_workbook_api_v1_exports_workbook_get"];
         put?: never;
@@ -1073,7 +1092,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sale" | "quotation" | "purchase_order" | "goods_receipt" | "purchase_bill" | "sale_return" | "purchase_return" | "receipt" | "payment" | "expense" | "journal" | "opening_balance" | "opening_stock" | "stock_adjustment" | "transfer";
+            kind: "sale" | "quotation" | "purchase_order" | "goods_receipt" | "purchase_bill" | "sale_return" | "purchase_return" | "receipt" | "payment" | "expense" | "journal" | "opening_balance" | "opening_stock" | "stock_adjustment" | "transfer" | "cash_transfer";
             /**
              * Date
              * Format: date
@@ -1132,6 +1151,18 @@ export interface components {
              */
             account: "1000" | "1010";
             /**
+             * From Account
+             * @default 1000
+             * @enum {string}
+             */
+            from_account: "1000" | "1010";
+            /**
+             * To Account
+             * @default 1010
+             * @enum {string}
+             */
+            to_account: "1000" | "1010";
+            /**
              * Expense Account
              * @default 6000
              * @enum {string}
@@ -1157,7 +1188,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sale" | "quotation" | "purchase_order" | "goods_receipt" | "purchase_bill" | "sale_return" | "purchase_return" | "receipt" | "payment" | "expense" | "journal" | "opening_balance" | "opening_stock" | "stock_adjustment" | "transfer";
+            kind: "sale" | "quotation" | "purchase_order" | "goods_receipt" | "purchase_bill" | "sale_return" | "purchase_return" | "receipt" | "payment" | "expense" | "journal" | "opening_balance" | "opening_stock" | "stock_adjustment" | "transfer" | "cash_transfer";
             /** Date */
             date: string;
             /** Due Date */
@@ -1217,6 +1248,8 @@ export interface components {
             credit: number | string;
             /** Contact Id */
             contact_id?: string | null;
+            /** Warehouse Id */
+            warehouse_id?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1232,6 +1265,8 @@ export interface components {
             kind: "products" | "contacts" | "opening_stock" | "opening_balances";
             /** Csv */
             csv: string;
+            /** Warehouse Id */
+            warehouse_id?: string | null;
         };
         /** Item */
         Item: {
@@ -1418,6 +1453,8 @@ export interface components {
              * @enum {string}
              */
             role: "Owner" | "Accountant" | "Sales" | "Warehouse" | "Viewer";
+            /** Warehouse Id */
+            warehouse_id?: string | null;
         };
         /** UserUpdate */
         UserUpdate: {
@@ -1425,6 +1462,8 @@ export interface components {
             role?: ("Owner" | "Accountant" | "Sales" | "Warehouse" | "Viewer") | null;
             /** Active */
             active?: boolean | null;
+            /** Warehouse Id */
+            warehouse_id?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1789,6 +1828,26 @@ export interface operations {
             };
         };
     };
+    dismiss_warehouse_notice_api_v1_company_warehouse_notice_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     users_api_v1_users_get: {
         parameters: {
             query?: never;
@@ -1947,7 +2006,9 @@ export interface operations {
     };
     contacts_api_v1_contacts_get: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1961,6 +2022,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2020,7 +2090,9 @@ export interface operations {
     };
     statement_api_v1_contacts__contact_id__statement_get: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path: {
                 contact_id: string;
@@ -2192,7 +2264,9 @@ export interface operations {
     };
     stock_api_v1_stock_get: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2208,12 +2282,22 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     stock_movements_api_v1_stock_movements_get: {
         parameters: {
             query?: {
                 product_id?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2248,6 +2332,7 @@ export interface operations {
                 contact_id?: string | null;
                 limit?: number;
                 offset?: number;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2602,7 +2687,9 @@ export interface operations {
     };
     journals_api_v1_journals_get: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2618,6 +2705,15 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     summary_api_v1_reports_summary_get: {
@@ -2625,6 +2721,7 @@ export interface operations {
             query?: {
                 start?: string | null;
                 end?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2657,6 +2754,7 @@ export interface operations {
             query?: {
                 start?: string | null;
                 end?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2689,6 +2787,7 @@ export interface operations {
             query?: {
                 start?: string | null;
                 end?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2721,6 +2820,7 @@ export interface operations {
             query?: {
                 kind?: string;
                 end?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2753,6 +2853,7 @@ export interface operations {
             query?: {
                 start?: string | null;
                 end?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2784,6 +2885,7 @@ export interface operations {
         parameters: {
             query?: {
                 end?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2817,6 +2919,7 @@ export interface operations {
                 kind?: string;
                 start?: string | null;
                 end?: string | null;
+                warehouse?: string;
             };
             header?: never;
             path?: never;
@@ -2846,7 +2949,10 @@ export interface operations {
     };
     export_workbook_api_v1_exports_workbook_get: {
         parameters: {
-            query?: never;
+            query?: {
+                company?: string;
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2860,6 +2966,15 @@ export interface operations {
                 };
                 content: {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3060,7 +3175,9 @@ export interface operations {
     };
     bank_rows_api_v1_bank_statements_get: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3074,6 +3191,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3148,7 +3274,9 @@ export interface operations {
     };
     insight_snapshot_api_v1_insights_get: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3164,11 +3292,22 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     ask_api_v1_insights_ask_post: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3221,7 +3360,9 @@ export interface operations {
     };
     create_job_api_v1_jobs_post: {
         parameters: {
-            query?: never;
+            query?: {
+                warehouse?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

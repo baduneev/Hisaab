@@ -18,7 +18,8 @@ MAX_BILL = D("1000000000000000")
 ACCOUNTS = {
     "1000": ("Cash in hand", "asset"), "1010": ("Bank account", "asset"),
     "1100": ("Accounts receivable", "asset"), "1200": ("Inventory", "asset"),
-    "1300": ("Input VAT", "asset"), "2000": ("Accounts payable", "liability"),
+    "1300": ("Input VAT", "asset"), "1900": ("Between warehouses", "asset"),
+    "2000": ("Accounts payable", "liability"),
     "2100": ("Goods received, not billed", "liability"), "2200": ("Output VAT", "liability"),
     "3000": ("Owner equity / opening balance", "equity"),
     "4000": ("Sales revenue", "income"), "5000": ("Cost of goods sold", "expense"),
@@ -26,11 +27,60 @@ ACCOUNTS = {
     "6200": ("Transport and delivery", "expense"), "6300": ("Stock adjustment expense", "expense"),
 }
 STOCK_KINDS = {"sale", "goods_receipt", "sale_return", "purchase_return", "opening_stock", "stock_adjustment", "transfer"}
-PREFIX = {"sale": "INV", "quotation": "QUO", "purchase_order": "PO", "goods_receipt": "GR", "purchase_bill": "BILL", "sale_return": "CN", "purchase_return": "PR", "receipt": "REC", "payment": "PAY", "expense": "EXP", "journal": "JV", "opening_balance": "OB", "opening_stock": "OS", "stock_adjustment": "ADJ", "transfer": "TR"}
+PREFIX = {"sale": "INV", "quotation": "QUO", "purchase_order": "PO", "goods_receipt": "GR", "purchase_bill": "BILL", "sale_return": "CN", "purchase_return": "PR", "receipt": "REC", "payment": "PAY", "expense": "EXP", "journal": "JV", "opening_balance": "OB", "opening_stock": "OS", "stock_adjustment": "ADJ", "transfer": "TR", "cash_transfer": "MV"}
 
 
 def money(value):
     return D(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def first_warehouse(db, tenant_id):
+    """The company's first warehouse, in the order the warehouse list shows them."""
+    return db.scalar(select(m.Warehouse.id).where(m.Warehouse.tenant_id == tenant_id).order_by(m.Warehouse.name).limit(1))
+
+
+def warehouse_names(db, ids):
+    ids = {x for x in ids if x}
+    return dict(db.execute(select(m.Warehouse.id, m.Warehouse.name).where(m.Warehouse.id.in_(ids))).all()) if ids else {}
+
+
+def check_warehouse_balance(lines, db=None):
+    """Every warehouse's share of an entry must balance on its own, so each warehouse's books balance."""
+    difference = {}
+    for line in lines:
+        difference[line["warehouse_id"]] = difference.get(line["warehouse_id"], ZERO) + money(line["debit"]) - money(line["credit"])
+    unbalanced = [warehouse_id for warehouse_id, value in difference.items() if value]
+    if unbalanced:
+        names = warehouse_names(db, unbalanced) if db is not None else {}
+        raise HTTPException(422, f"This entry doesn't balance in {names.get(unbalanced[0], 'one warehouse')}.")
+
+
+def settle_warehouse(db, tenant_id, doc, data):
+    """The warehouse whose books a receipt or payment belongs to: that of the invoice or bill it settles."""
+    for allocation in data.allocations:
+        target = owned(db, m.Document, allocation.document_id, tenant_id)
+        if target.warehouse_id:
+            return target.warehouse_id
+    if doc.reference_id:
+        reference = owned(db, m.Document, doc.reference_id, tenant_id)
+        if reference.warehouse_id:
+            return reference.warehouse_id
+        invoice = converted_invoice(db, reference) if reference.kind == "quotation" else None
+        if invoice and invoice.warehouse_id:
+            return invoice.warehouse_id
+    return doc.warehouse_id
+
+
+def require_warehouse(db, tenant_id, doc):
+    """Fill in the only warehouse for one-warehouse companies; ask when there is a choice."""
+    if doc.warehouse_id:
+        return
+    ids = db.scalars(select(m.Warehouse.id).where(m.Warehouse.tenant_id == tenant_id).limit(2)).all()
+    if not ids:
+        raise HTTPException(409, "Add a warehouse before recording transactions")
+    if len(ids) > 1:
+        raise HTTPException(422, "Choose a warehouse")
+    doc.warehouse_id = ids[0]
 
 
 def owned(db, model, record_id, tenant_id):
@@ -162,6 +212,8 @@ def validate_refs(db, user, data):
     for line in data.entries:
         if line.contact_id:
             owned(db, m.Contact, line.contact_id, user.tenant_id)
+        if line.warehouse_id:
+            owned(db, m.Warehouse, line.warehouse_id, user.tenant_id)
     for allocation in data.allocations:
         owned(db, m.Document, allocation.document_id, user.tenant_id)
 
@@ -234,6 +286,12 @@ def allocate(db, user, payment, allocations):
         target = owned(db, m.Document, a.document_id, user.tenant_id)
         if target.status != "posted" or target.contact_id != payment.contact_id or target.kind != ("sale" if payment.kind == "receipt" else "purchase_bill"):
             raise HTTPException(422, "Allocate only to a posted invoice for the same contact")
+        if payment.warehouse_id and target.warehouse_id and target.warehouse_id != payment.warehouse_id:
+            # Each warehouse's receivables and payables stay its own: money moves, debts don't.
+            name = warehouse_names(db, [payment.warehouse_id]).get(payment.warehouse_id, "another warehouse")
+            short = name[:-len(" warehouse")] if name.lower().endswith(" warehouse") else name
+            verb, bill = ("received", "invoice") if payment.kind == "receipt" else ("paid", "bill")
+            raise HTTPException(409, f"This advance was {verb} in {name}. Move it with Move money between warehouses, or allocate it to a {short} {bill}.")
         effective_date = payment.date if payment.status == "draft" else today()
         if target.date > effective_date:
             raise HTTPException(422, "An allocation cannot precede the invoice date")
@@ -283,6 +341,8 @@ def apply_advances(db, user, doc):
     if not invoice or invoice.status != "posted":
         return
     for receipt in receipts:
+        if receipt.warehouse_id and invoice.warehouse_id and receipt.warehouse_id != invoice.warehouse_id:
+            continue  # An advance taken in another warehouse stays there until the money is moved.
         due, free = outstanding(db, invoice), unallocated(db, receipt)
         amount = min(due, free)
         if amount <= 0:
@@ -314,9 +374,18 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
     data = DocumentIn.model_validate(doc.payload)
     validate_refs(db, user, data)
     check_vat(tenant, data, tax_enabled)
+    # The warehouse whose books this goes in. Still a draft, so the document may be corrected here.
+    if doc.kind in {"receipt", "payment"} and not data.refund:
+        doc.warehouse_id = settle_warehouse(db, tenant.id, doc, data)
+    elif doc.kind in {"purchase_bill", "journal"} and doc.reference_id:
+        # A bill sits with its goods receipt; a reversal undoes the original where it was posted.
+        doc.warehouse_id = owned(db, m.Document, doc.reference_id, tenant.id).warehouse_id or doc.warehouse_id
+    elif doc.kind in {"sale_return", "purchase_return"} and doc.reference_id and not doc.warehouse_id:
+        # Returns go back to the original's warehouse (a different one is refused further down).
+        doc.warehouse_id = owned(db, m.Document, doc.reference_id, tenant.id).warehouse_id
+    if doc.kind not in {"quotation", "purchase_order"}:
+        require_warehouse(db, tenant.id, doc)
     if doc.kind in STOCK_KINDS:
-        if not doc.warehouse_id:
-            raise HTTPException(422, "Choose a warehouse for stock transactions")
         if tenant.last_stock_date and doc.date < tenant.last_stock_date:
             raise HTTPException(409, "Backdated stock movements are not supported. Use the latest stock date or later.")
         tenant.last_stock_date = doc.date
@@ -347,9 +416,9 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
             raise HTTPException(409, "This receipt has returns. Resolve with your accountant before billing.")
     financial_lines = []
 
-    def entry(account, debit=ZERO, credit=ZERO, contact_id=None):
+    def entry(account, debit=ZERO, credit=ZERO, contact_id=None, warehouse_id=None):
         if money(debit) or money(credit):
-            financial_lines.append({"account": account, "debit": money(debit), "credit": money(credit), "contact_id": contact_id})
+            financial_lines.append({"account": account, "debit": money(debit), "credit": money(credit), "contact_id": contact_id, "warehouse_id": warehouse_id or doc.warehouse_id})
 
     lines, net, tax, cost_total = [], ZERO, ZERO, ZERO
     if doc.kind in STOCK_KINDS | {"quotation", "purchase_order"}:
@@ -468,6 +537,28 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
             entry("6300", cost_total)
             entry("1200", credit=cost_total)
         total = cost_total
+    elif doc.kind == "transfer":
+        # The stock's value leaves one warehouse's books and enters the other's, through 1900.
+        entry("1200", credit=cost_total)
+        entry("1900", cost_total)
+        entry("1200", cost_total, warehouse_id=data.destination_id)
+        entry("1900", credit=cost_total, warehouse_id=data.destination_id)
+    elif doc.kind == "cash_transfer":
+        total = money(data.amount)
+        if total <= 0:
+            raise HTTPException(422, "Enter a positive amount")
+        destination = data.destination_id or doc.warehouse_id
+        if destination == doc.warehouse_id:
+            if data.from_account == data.to_account:
+                raise HTTPException(422, "Choose where the money goes: a different cash or bank account, or another warehouse.")
+            entry(data.to_account, total)
+            entry(data.from_account, credit=total)
+        else:
+            # Like a stock transfer: the money leaves one warehouse's books and enters the other's, through 1900.
+            entry(data.from_account, credit=total)
+            entry("1900", total)
+            entry(data.to_account, total, warehouse_id=destination)
+            entry("1900", credit=total, warehouse_id=destination)
     elif doc.kind in {"receipt", "payment", "expense"}:
         total = money(data.amount)
         if total <= 0:
@@ -475,13 +566,17 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         if data.refund and doc.kind in {"receipt", "payment"}:
             # A refund can only settle money already owed the other way round.
             account = "1100" if doc.kind == "payment" else "2000"
-            balance = db.scalar(select(func.coalesce(func.sum(m.LedgerLine.debit - m.LedgerLine.credit), 0)).where(m.LedgerLine.tenant_id == tenant.id, m.LedgerLine.account == account, m.LedgerLine.contact_id == contact_id)) or ZERO
+            # Only credit held in this warehouse's books: another warehouse's credit stays there until the money is moved.
+            balance = db.scalar(select(func.coalesce(func.sum(m.LedgerLine.debit - m.LedgerLine.credit), 0))
+                                .where(m.LedgerLine.tenant_id == tenant.id, m.LedgerLine.account == account, m.LedgerLine.contact_id == contact_id,
+                                       m.LedgerLine.warehouse_id == doc.warehouse_id)) or ZERO
             available = money(-D(str(balance)) if account == "1100" else D(str(balance)))
             who = "this customer" if account == "1100" else "this supplier"
+            where = warehouse_names(db, [doc.warehouse_id]).get(doc.warehouse_id, "this warehouse")
             if available <= 0:
-                raise HTTPException(422, f"There is nothing to refund: {'you owe ' + who if account == '1100' else who + ' owes you'} nothing.")
+                raise HTTPException(422, f"There is nothing to refund: {'you owe ' + who if account == '1100' else who + ' owes you'} nothing in {where}.")
             if total > available:
-                raise HTTPException(422, f"You can refund at most Rs. {available:,}, the amount {'you owe ' + who if account == '1100' else who + ' owes you'}.")
+                raise HTTPException(422, f"You can refund at most Rs. {available:,}, the amount {'you owe ' + who if account == '1100' else who + ' owes you'} in {where}.")
         if doc.kind == "receipt":
             entry(data.account, total)
             entry("2000" if data.refund else "1100", credit=total, contact_id=contact_id)
@@ -495,13 +590,14 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
         if len(data.entries) < 2:
             raise HTTPException(422, "A journal needs at least two entries")
         for item in data.entries:
-            if item.account not in ACCOUNTS or (item.debit and item.credit):
+            # "Between warehouses" (1900) is only for the Advanced style; Simple users never see it.
+            if item.account not in ACCOUNTS or (item.debit and item.credit) or (item.account == "1900" and not tenant.advanced_accounting):
                 raise HTTPException(422, "Choose a valid account and a debit or credit per line")
             if item.account == "1200":
                 raise HTTPException(422, "Use stock documents to change inventory, preserving ledger reconciliation")
             if item.account in {"1100", "2000"} and not item.contact_id:
                 raise HTTPException(422, "Receivable and payable entries need a contact")
-            entry(item.account, item.debit, item.credit, item.contact_id)
+            entry(item.account, item.debit, item.credit, item.contact_id, item.warehouse_id)
         total = sum((x["debit"] for x in financial_lines), ZERO)
         if doc.kind == "journal" and reference:
             if reference.kind not in {"journal", "receipt", "payment"} or reference.status != "posted":
@@ -512,10 +608,13 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
             reversed_lines = [{"account": x.account, "debit": x.credit, "credit": x.debit, "contact_id": x.contact_id} for x in old_lines]
             if normalize(financial_lines) != normalize(reversed_lines):
                 raise HTTPException(422, "A reversal must exactly reverse the original journal")
+            # Undo each line in the warehouse it was posted in.
+            financial_lines[:] = [{**x, "debit": money(x["debit"]), "credit": money(x["credit"]), "warehouse_id": old.warehouse_id} for x, old in zip(reversed_lines, old_lines)]
             if db.scalar(select(m.Document.id).where(m.Document.tenant_id == tenant.id, m.Document.reference_id == reference.id, m.Document.status == "posted", m.Document.kind == "journal")):
                 raise HTTPException(409, "This has already been reversed")
     if sum((x["debit"] for x in financial_lines), ZERO) != sum((x["credit"] for x in financial_lines), ZERO):
         raise HTTPException(422, "Journal debits must equal credits")
+    check_warehouse_balance(financial_lines, db)
     if doc.kind not in {"quotation", "purchase_order", "transfer"} and not financial_lines:
         raise HTTPException(422, "This transaction has no financial value")
     fy = fiscal_year(doc.date)
@@ -525,9 +624,14 @@ def post_document(db, user, doc_id, key, tax_enabled=False):
     tenant.sequences = seq
     doc.number = f"{PREFIX[doc.kind]}-{fy}-{seq[sequence_key]:05d}"
     doc.total = total
-    doc.payload = {**doc.payload, "lines": lines, "net": str(net), "tax": str(tax), "cost_total": str(cost_total)}
+    doc.payload = {**doc.payload, "warehouse_id": doc.warehouse_id, "lines": lines, "net": str(net), "tax": str(tax), "cost_total": str(cost_total)}
     if financial_lines:
-        journal = m.Journal(tenant_id=tenant.id, document_id=doc.id, date=doc.date, description=f"{doc.number} {data.notes}"[:300])
+        description = f"{doc.number} {data.notes}"
+        if doc.kind == "transfer":
+            # Same wording as migration 011, whose downgrade finds transfer journals by this prefix.
+            names = warehouse_names(db, [doc.warehouse_id, data.destination_id])
+            description = f"Stock moved {doc.number} from {names.get(doc.warehouse_id, '')} to {names.get(data.destination_id, '')}"
+        journal = m.Journal(tenant_id=tenant.id, document_id=doc.id, date=doc.date, description=description[:300])
         db.add(journal)
         db.flush()
         for line in financial_lines:

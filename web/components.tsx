@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes } from 'react';
-import { AlertCircle, Check, FileText, LoaderCircle, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { AlertCircle, ArrowLeftRight, Check, FileText, LoaderCircle, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useApp, DateText } from './context';
@@ -9,9 +9,16 @@ export function Field({ label, hint, ...props }: InputHTMLAttributes<HTMLInputEl
   const id = useId();
   return <div className="field"><label htmlFor={id}>{label}</label><input id={id} aria-describedby={hint ? `${id}-hint` : undefined} {...props} />{hint && <small id={`${id}-hint`}>{hint}</small>}</div>;
 }
-export function Select({ label, children, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; children: ReactNode }) {
+export function Select({ label, hint, error, children, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; error?: string; children: ReactNode }) {
   const id = useId();
-  return <div className="field"><label htmlFor={id}>{label}</label><select id={id} {...props}>{children}</select></div>;
+  const note = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  return <div className="field"><label htmlFor={id}>{label}</label><select id={id} aria-invalid={error ? true : undefined} aria-describedby={note} {...props}>{children}</select>{error ? <small id={note} className="field-error" role="alert">{error}</small> : hint && <small id={note}>{hint}</small>}</div>;
+}
+/* Owner and Accountant, once there is somewhere to move money to. */
+export function MoveMoneyLink() {
+  const { t, me } = useApp();
+  if (!['Owner', 'Accountant'].includes(me.role) || me.warehouses.length < 2) return null;
+  return <Link className="button quiet" to="/new/cash_transfer"><ArrowLeftRight size={17}/>{t('Move money between warehouses', 'गोदामबीच रकम सार्नुहोस्')}</Link>;
 }
 export function ErrorNotice({ error }: { error: unknown }) { return error ? <div className="notice error" role="alert"><AlertCircle size={18} /><span>{error instanceof Error ? error.message : String(error)}</span></div> : null; }
 export function Success({ children }: { children: ReactNode }) { return <div className="notice success" role="status"><Check size={18}/><span>{children}</span></div>; }
@@ -32,7 +39,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   return <dialog ref={ref} className="modal" onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) onClose(); }}><div className="modal-heading"><h2>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20}/></button></div>{children}</dialog>;
 }
 export function Button({ children, busy, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean }) { return <button {...props} className={props.className ?? 'button'} disabled={busy || props.disabled} aria-busy={busy}>{busy && <LoaderCircle size={16} className="spin"/>}{children}</button>; }
-export const kindLabel: Record<string, [string, string]> = { sale: ['Sales invoice', 'बिक्री बीजक'], quotation: ['Quotation', 'मूल्य प्रस्ताव'], purchase_order: ['Purchase order', 'खरिद आदेश'], goods_receipt: ['Goods receipt', 'सामान प्राप्ति'], purchase_bill: ['Supplier bill', 'आपूर्तिकर्ता बीजक'], sale_return: ['Sales return', 'बिक्री फिर्ता'], purchase_return: ['Purchase return', 'खरिद फिर्ता'], receipt: ['Customer receipt', 'ग्राहकबाट प्राप्ति'], payment: ['Supplier payment', 'आपूर्तिकर्तालाई भुक्तानी'], expense: ['Expense', 'खर्च'], journal: ['Journal entry', 'जर्नल प्रविष्टि'], opening_balance: ['Opening balances', 'सुरु मौज्दात'], opening_stock: ['Opening stock', 'सुरु सामान'], stock_adjustment: ['Stock adjustment', 'मौज्दात समायोजन'], transfer: ['Stock transfer', 'मौज्दात स्थानान्तरण'] };
+export const kindLabel: Record<string, [string, string]> = { sale: ['Sales invoice', 'बिक्री बीजक'], quotation: ['Quotation', 'मूल्य प्रस्ताव'], purchase_order: ['Purchase order', 'खरिद आदेश'], goods_receipt: ['Goods receipt', 'सामान प्राप्ति'], purchase_bill: ['Supplier bill', 'आपूर्तिकर्ता बीजक'], sale_return: ['Sales return', 'बिक्री फिर्ता'], purchase_return: ['Purchase return', 'खरिद फिर्ता'], receipt: ['Customer receipt', 'ग्राहकबाट प्राप्ति'], payment: ['Supplier payment', 'आपूर्तिकर्तालाई भुक्तानी'], expense: ['Expense', 'खर्च'], journal: ['Journal entry', 'जर्नल प्रविष्टि'], opening_balance: ['Opening balances', 'सुरु मौज्दात'], opening_stock: ['Opening stock', 'सुरु सामान'], stock_adjustment: ['Stock adjustment', 'मौज्दात समायोजन'], transfer: ['Stock transfer', 'मौज्दात स्थानान्तरण'], cash_transfer: ['Money moved', 'रकम सारिएको'] };
 /* Transactions read like a day book: rows grouped under the day they happened, newest first. */
 export function DocumentsTable({ docs, showContact = true }: { docs: Doc[]; showContact?: boolean }) {
   const { t } = useApp();

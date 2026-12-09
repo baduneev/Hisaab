@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { npr, type Contact, type Journal, type Summary } from './api';
 import { DateText, useApp, useData } from './context';
-import { Empty, PageHeading, QueryState } from './components';
+import { Empty, MoveMoneyLink, PageHeading, QueryState } from './components';
 
 type Method = 'cash' | 'qr';
 export type Movement = { id: string; documentId: string; date: string; number: string; note: string; prefix: string; contactId: string | null; method: Method; amount: number };
@@ -45,7 +45,7 @@ export default function MoneyFlow() {
   const vat = me.company.vat_registered;
   const filters: ['all' | Method, string, string][] = [['all', 'All', 'सबै'], ['cash', 'Cash', 'नगद'], ['qr', 'QR & cheque', 'QR र चेक']];
   return <>
-    <PageHeading title={t('Accounting', 'लेखा')} description={t('Money in and out of your shop.', 'तपाईंको पसलमा आएको र गएको पैसा।')} action={['Owner', 'Accountant'].includes(me.role) && <Link className="button" to="/new/expense"><Plus size={17}/>{t('Record expense', 'खर्च लेख्नुहोस्')}</Link>}/>
+    <PageHeading title={t('Accounting', 'लेखा')} description={t('Money in and out of your shop.', 'तपाईंको पसलमा आएको र गएको पैसा।')} action={['Owner', 'Accountant'].includes(me.role) && <div className="heading-actions"><MoveMoneyLink/><Link className="button" to="/new/expense"><Plus size={17}/>{t('Record expense', 'खर्च लेख्नुहोस्')}</Link></div>}/>
     {!healthy && <div className="notice warning" role="status">{t('Your books need a check. Ask your accountant, or turn on Advanced accounting in Settings to review.', 'तपाईंको लेखा जाँच्नुपर्छ। लेखापाललाई सोध्नुहोस्, वा सेटिङमा विस्तृत लेखा खोलेर हेर्नुहोस्।')}</div>}
     <div className={'metric-row money-tiles' + (vat ? '' : ' three')}>
       <div className="metric"><span>{t('Cash in drawer', 'दराजमा नगद')}</span><strong>{npr(s?.cash_in_hand)}</strong><small>{t('Should match your till when you count it', 'गन्दा गल्लासँग मिल्नुपर्छ')}</small></div>
