@@ -188,3 +188,99 @@ test('Works in is reachable on a phone from the Manage dialog', async ({ page, r
   await works.selectOption({ label: pokhara.name });
   await expect.poll(async () => ((await (await request.get('/api/v1/users')).json()) as { name: string; warehouse_id: string | null }[]).find(u => u.name === name)?.warehouse_id).toBe(pokhara.id);
 });
+
+// --- follow-ups from the whole-branch review ---
+
+test('Works in is for staff only: hidden for an Accountant, offered when adding a Sales member', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  const accountant = 'Acct ' + crypto.randomUUID().slice(0, 8);
+  const added = await request.post('/api/v1/users', { data: { email: 'acct-' + crypto.randomUUID() + '@test.invalid', password: crypto.randomUUID(), role: 'Accountant', name: accountant } });
+  expect(added.status()).toBe(201);
+  await signIn(page, owner);
+  await page.goto('/settings?tab=team');
+  await expect(page.getByLabel(`Works in: ${accountant}`)).toHaveCount(0);
+  await expect(page.getByRole('row', { name: new RegExp(accountant) })).toContainText('All warehouses');
+  const form = page.locator('form', { has: page.getByRole('button', { name: 'Add member' }) });
+  await form.getByLabel('Role', { exact: true }).selectOption('Accountant');
+  await expect(form.getByLabel('Works in')).toHaveCount(0);
+  await form.getByLabel('Role', { exact: true }).selectOption('Sales');
+  const name = 'Counter ' + crypto.randomUUID().slice(0, 8);
+  await form.getByLabel('Full name').fill(name);
+  await form.getByLabel('Email address').fill('new-' + crypto.randomUUID() + '@test.invalid');
+  await form.getByLabel('Initial password').fill('A-long-password-2026');
+  await form.getByLabel('Works in').selectOption({ label: pokhara.name });
+  await form.getByRole('button', { name: 'Add member' }).click();
+  await expect(page.getByText('Team member added.')).toBeVisible();
+  await expect(page.getByLabel(`Works in: ${name}`)).toHaveValue(pokhara.id);
+});
+
+test('opening balances import asks which warehouse when viewing all, and names it in the preview', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  await signIn(page, owner);
+  await page.goto('/settings?tab=imports');
+  await page.getByLabel('Import type').selectOption('opening_balances');
+  const day = new Date().toISOString().slice(0, 10);
+  await page.getByLabel('CSV contents').fill(`date,account,debit,credit\n${day},1000,10,0\n${day},3000,0,10\n`);
+  await page.getByRole('button', { name: 'Preview import' }).click();
+  await expect(page.getByText('Choose the warehouse this money belongs to')).toBeVisible();
+  await expect(page.getByText('validated rows')).toHaveCount(0);
+  await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: pokhara.name });
+  await page.getByRole('button', { name: 'Preview import' }).click();
+  await expect(page.getByText(`These opening balances go into ${pokhara.name}.`)).toBeVisible();
+});
+
+test('opening balances import follows the warehouse being viewed', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  await signIn(page, owner);
+  await page.getByLabel('Viewing warehouse').selectOption({ label: pokhara.name });
+  await page.goto('/settings?tab=imports');
+  await page.getByLabel('Import type').selectOption('opening_balances');
+  await expect(page.getByLabel('Warehouse', { exact: true })).toHaveValue(pokhara.id);
+  await expect(page.getByLabel('Warehouse', { exact: true })).toBeDisabled();
+});
+
+test('quick-add stock waits for a warehouse when viewing all', async ({ page }) => {
+  await signIn(page, owner);
+  await page.goto('/new/sale');
+  const box = page.getByRole('combobox', { name: 'Product 1', exact: true });
+  await box.click();
+  await box.fill('Brand new thing');
+  await page.getByRole('option', { name: /Brand new thing/i }).first().click();
+  await expect(page.getByLabel('Stock on hand')).toBeDisabled();
+  await expect(page.getByText('Choose the warehouse first')).toBeVisible();
+  await page.getByLabel('Warehouse', { exact: true }).selectOption({ index: 1 });
+  await expect(page.getByLabel('Stock on hand')).toBeEnabled();
+  await expect(page.getByText('Choose the warehouse first')).toHaveCount(0);
+});
+
+test('a report for one warehouse says so, and so does its CSV file name', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  await signIn(page, owner);
+  await page.goto('/reports');
+  await expect(page.locator('.report-title')).not.toContainText(pokhara.name);
+  await page.getByLabel('Viewing warehouse').selectOption({ label: pokhara.name });
+  await expect(page.locator('.report-title')).toContainText(pokhara.name);
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Export CSV' }).click();
+  expect((await download).suggestedFilename()).toBe(`profit - ${pokhara.name}.csv`);
+});
+
+test('the owner sees where older entries were put, once', async ({ page }) => {
+  let dismissed = false;
+  await page.route(/\/api\/v1\/(me|auth\/login)$/, async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, warehouse_notice: dismissed ? null : { warehouse: 'Kathmandu warehouse', count: 3 } } });
+  });
+  await page.route(/\/api\/v1\/company\/warehouse-notice\/dismiss$/, async route => {
+    dismissed = true;
+    const me = await (await page.request.get('/api/v1/me')).json();
+    await route.fulfill({ json: { ...me, warehouse_notice: null } });
+  });
+  await signIn(page, owner);
+  const notice = page.getByRole('status').filter({ hasText: "Older payments and expenses that didn't say where they happened were put in Kathmandu warehouse." });
+  await expect(notice).toContainText('You can move money with Move money between warehouses.');
+  await notice.getByRole('button', { name: 'Got it' }).click();
+  await expect(notice).toHaveCount(0);
+});

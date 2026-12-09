@@ -95,3 +95,17 @@ def assignable(db, tenant_id, warehouse_id):
 
 def warehouse_list(db, tenant_id):
     return [{"id": x.id, "name": x.name} for x in db.scalars(select(m.Warehouse).where(m.Warehouse.tenant_id == tenant_id).order_by(m.Warehouse.name))]
+
+
+def backfill_notice(db, user):
+    """For the Owner, once: how many older entries the upgrade put in the first warehouse. None when dismissed or nothing was guessed."""
+    if user.role != "Owner":
+        return None
+    rows = db.scalars(select(m.Audit).where(m.Audit.tenant_id == user.tenant_id, m.Audit.action.in_(NOTICE_ACTIONS)).order_by(m.Audit.created_at.desc())).all()
+    if not rows or rows[0].action != "warehouse.backfill":
+        return None
+    first = rows[0].details or {}
+    return {"warehouse": first.get("warehouse", ""), "count": first.get("count", 0)}
+
+
+NOTICE_ACTIONS = ("warehouse.backfill", "warehouse.backfill_dismissed")

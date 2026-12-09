@@ -203,6 +203,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/company/warehouse-notice/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Warehouse Notice */
+        post: operations["dismiss_warehouse_notice_api_v1_company_warehouse_notice_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -1436,6 +1453,8 @@ export interface components {
              * @enum {string}
              */
             role: "Owner" | "Accountant" | "Sales" | "Warehouse" | "Viewer";
+            /** Warehouse Id */
+            warehouse_id?: string | null;
         };
         /** UserUpdate */
         UserUpdate: {
@@ -1805,6 +1824,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_warehouse_notice_api_v1_company_warehouse_notice_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

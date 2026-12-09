@@ -338,6 +338,22 @@
         }
       }
     },
+    "/api/v1/company/warehouse-notice/dismiss": {
+      "post": {
+        "summary": "Dismiss Warehouse Notice",
+        "operationId": "dismiss_warehouse_notice_api_v1_company_warehouse_notice_dismiss_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "summary": "Users",
@@ -3831,6 +3847,18 @@
               "Viewer"
             ],
             "title": "Role"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "additionalProperties": false,

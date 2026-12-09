@@ -42,6 +42,8 @@ class UserIn(Input):
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     password: str = Field(min_length=12, max_length=128)
     role: Role
+    # The warehouse a Sales, Warehouse or Viewer member works in; empty means all.
+    warehouse_id: str | None = Field(default=None, max_length=36)
 
 
 class UserUpdate(Input):

@@ -182,7 +182,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         permitted = OPERATIONS[user.role]
         kinds = [kind for kind in get_args(s.Kind) if permitted is None or kind in permitted]
-        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo, "advanced_accounting": company.advanced_accounting}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today())), "warehouse_id": user.warehouse_id, "warehouses": sc.warehouse_list(db, user.tenant_id)}
+        return {"document_kinds": kinds, "id": user.id, "name": user.name, "email": user.email, "role": user.role, "tenant_id": user.tenant_id, "company": {"id": company.id, "name": company.name, "pan": company.pan, "address": company.address, "phone": company.phone, "email": company.email, "invoice_note": company.invoice_note, "vat_registered": company.vat_registered, "locked_through": str(company.locked_through) if company.locked_through else None, "demo": company.demo, "advanced_accounting": company.advanced_accounting}, "tax_billing_enabled": settings.tax_billing_enabled and company.vat_registered and not company.demo, "today": str(today()), "calendar": calendar_info(str(today())), "warehouse_id": sc.assigned(user), "warehouses": sc.warehouse_list(db, user.tenant_id), "warehouse_notice": sc.backfill_notice(db, user)}
 
     @app.get("/api/v1/health")
     def health(db: DB):
@@ -329,6 +329,13 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         a.audit(db, user, "company.accounting_style", tenant.id)
         return user_info(db, user)
 
+    @app.post("/api/v1/company/warehouse-notice/dismiss")
+    def dismiss_warehouse_notice(db: DB, user: USER):
+        require(user, {"Owner"})
+        if sc.backfill_notice(db, user):
+            a.audit(db, user, "warehouse.backfill_dismissed", user.tenant_id)
+        return user_info(db, user)
+
     @app.get("/api/v1/users")
     def users(db: DB, user: USER):
         require(user, {"Owner"})
@@ -337,11 +344,13 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.post("/api/v1/users", status_code=201)
     def add_user(data: s.UserIn, db: DB, user: USER):
         require(user, {"Owner"})
-        new = m.User(tenant_id=user.tenant_id, name=data.name, email=data.email.lower(), password_hash=password_hash(data.password), role=data.role)
+        # Works in only means something for staff; Owner and Accountant always see every warehouse.
+        works_in = sc.assignable(db, user.tenant_id, data.warehouse_id) if data.role in sc.STAFF else None
+        new = m.User(tenant_id=user.tenant_id, name=data.name, email=data.email.lower(), password_hash=password_hash(data.password), role=data.role, warehouse_id=works_in)
         db.add(new)
         db.flush()
-        a.audit(db, user, "user.created", new.id, {"role": new.role})
-        return {"id": new.id, "name": new.name, "email": new.email, "role": new.role}
+        a.audit(db, user, "user.created", new.id, {"role": new.role, **({"warehouse_id": works_in} if works_in else {})})
+        return {"id": new.id, "name": new.name, "email": new.email, "role": new.role, "warehouse_id": new.warehouse_id}
 
     def end_sessions(db, user_id, keep=None):
         query = delete(m.AuthSession).where(m.AuthSession.user_id == user_id)
@@ -376,6 +385,10 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if "warehouse_id" in data.model_fields_set and data.warehouse_id != member.warehouse_id:
             changes["warehouse_id"] = [member.warehouse_id, sc.assignable(db, user.tenant_id, data.warehouse_id)]
             member.warehouse_id = data.warehouse_id
+        if member.role not in sc.STAFF and member.warehouse_id:
+            # Owner and Accountant see every warehouse; a leftover assignment would only mislead.
+            changes["warehouse_id"] = [member.warehouse_id, None]
+            member.warehouse_id = None
         if changes:
             db.flush()
             owners = db.scalar(select(func.count()).select_from(m.User).where(m.User.tenant_id == user.tenant_id, m.User.role == "Owner", m.User.active == True))
@@ -771,7 +784,13 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             writer.writeheader()
             for value in values:
                 writer.writerow({k: csv_safe(v) for k, v in value.items()})
-        return Response(content.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
+        # One warehouse's report says so in its file name, so it is not mistaken for the whole company's.
+        name = a.warehouse_names(db, [warehouse]).get(warehouse, "") if warehouse else ""
+        full = " ".join("".join(c if c.isprintable() and c not in r'\/:*?"<>|' else " " for c in name).split())
+        plain = " ".join("".join(c if c.isascii() and (c.isalnum() or c in " .&-") else " " for c in full).split()) or ("warehouse" if full else "")
+        file = lambda label: f"{kind} - {label}.csv" if label else f"{kind}.csv"
+        disposition = f'attachment; filename="{file(plain)}"' + (f"; filename*=UTF-8''{quote(file(full))}" if full != plain else "")
+        return Response(content.getvalue(), media_type="text/csv", headers={"Content-Disposition": disposition, "Access-Control-Expose-Headers": "Content-Disposition"})
 
     @app.get("/api/v1/exports/workbook", response_class=Response, responses={200: {"content": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}}}})
     def export_workbook(db: DB, user: USER, warehouse: WAREHOUSE, company: str = ""):
@@ -824,7 +843,10 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def import_preview(data: s.ImportIn, db: DB, user: USER):
         require(user, FINANCE)
         batch = imports.preview(db, user, data)
-        return {"id": batch.id, "valid": not batch.errors, "rows": batch.rows[:100], "row_count": len(batch.rows), "errors": batch.errors}
+        names = a.warehouse_names(db, [batch.rows[0].get("warehouse_id")]) if batch.kind == "opening_balances" and batch.rows else {}
+        warehouse_id = next(iter(names), None)
+        return {"id": batch.id, "valid": not batch.errors, "rows": batch.rows[:100], "row_count": len(batch.rows), "errors": batch.errors,
+                "warehouse_id": warehouse_id, "warehouse": names.get(warehouse_id)}
 
     @app.post("/api/v1/imports/{batch_id}/commit")
     def import_commit(batch_id: str, db: DB, user: USER, idempotency_key: str = Header(default="")):
@@ -903,7 +925,9 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         return result
 
     @app.get("/api/v1/audit")
-    def audit_log(db: DB, user: FIN):
+    def audit_log(db: DB, user: USER):
+        # Owner only: transaction rows carry document numbers and totals from every warehouse.
+        require(user, {"Owner"})
         rows = db.scalars(select(m.Audit).where(m.Audit.tenant_id == user.tenant_id).order_by(m.Audit.created_at.desc()).limit(500)).all()
         names = dict(db.execute(select(m.User.id, m.User.name).where(m.User.tenant_id == user.tenant_id)).all())
         # SQLite drops the zone on read; stored values are always UTC.
