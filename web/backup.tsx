@@ -52,8 +52,10 @@ function fileName(disposition: string | null) {
 
 /* company: the account this backup is for. The server refuses if the browser is now signed in to another company,
    so a file kept up to date for one company is never overwritten with another company's books. */
-async function fetchWorkbook(company: string): Promise<{ blob: Blob; name: string }> {
-  const response = await fetch('/api/v1' + withWarehouse(`/exports/workbook?company=${encodeURIComponent(company)}`), { credentials: 'same-origin' });
+async function fetchWorkbook(company: string, followView = false): Promise<{ blob: Blob; name: string }> {
+  // The file kept up to date on this computer always holds every warehouse; only a download follows the warehouse being viewed.
+  const path = `/exports/workbook?company=${encodeURIComponent(company)}`;
+  const response = await fetch('/api/v1' + (followView ? withWarehouse(path) : path), { credentials: 'same-origin' });
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event('hisaab:session-expired'));
     const body = await response.json().catch(() => ({}));
@@ -194,7 +196,8 @@ export function BackupButton() {
 
 function BackupDialog({ onClose }: { onClose: () => void }) {
   const backup = useBackup()!;
-  const { t, me } = useApp();
+  const { t, me, warehouse } = useApp();
+  const viewed = me.warehouses.find(w => w.id === warehouse)?.name;
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [interval, chooseInterval] = useState<Interval>(backup.saved?.interval ?? 'hourly');
@@ -204,7 +207,7 @@ function BackupDialog({ onClose }: { onClose: () => void }) {
   async function download() {
     setDownloading(true); setDownloadError(null);
     try {
-      const { blob, name } = await fetchWorkbook(me.tenant_id);
+      const { blob, name } = await fetchWorkbook(me.tenant_id, true);
       const url = URL.createObjectURL(blob);
       const link = Object.assign(document.createElement('a'), { href: url, download: name });
       link.click();
@@ -219,6 +222,7 @@ function BackupDialog({ onClose }: { onClose: () => void }) {
       <section>
         <h3>{t('Download a copy now', 'अहिले प्रति डाउनलोड गर्नुहोस्')}</h3>
         <p>{t('One Excel file with every record and the main reports: contacts, products, stock, transactions and their lines, the journal, trial balance, profit and loss, balance sheet, receivables and payables.', 'सबै अभिलेख र मुख्य प्रतिवेदन एउटै एक्सेल फाइलमा।')}</p>
+        {viewed && <p className="backup-note">{t(`You are viewing ${viewed}, so this download covers ${viewed} only. The file kept updated below always holds every warehouse.`, `तपाईं ${viewed} हेर्दै हुनुहुन्छ, त्यसैले यो डाउनलोडमा ${viewed} मात्र छ। तल अद्यावधिक राखिने फाइलमा सबै गोदाम हुन्छन्।`)}</p>}
         <ErrorNotice error={downloadError}/>
         <Button type="button" busy={downloading} onClick={download}>{!downloading && <Download size={17}/>}{downloading ? t('Preparing file…', 'फाइल तयार हुँदै…') : t('Download Excel file', 'एक्सेल फाइल डाउनलोड')}</Button>
       </section>

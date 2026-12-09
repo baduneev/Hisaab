@@ -12,12 +12,12 @@ type StockLine = { product_id: string; name: string; unit: string; warehouse_id:
 type Reason = 'opening' | 'supplier' | 'count';
 /** Add or correct stock for one product: stock already on hand, a supplier delivery, or a count correction. */
 function StockForm({ row, onClose }: { row: StockLine; onClose: () => void }) {
-  const { t, me } = useApp(); const cache = useQueryClient(); const navigate = useNavigate();
+  const { t, me, warehouse: viewing } = useApp(); const cache = useQueryClient(); const navigate = useNavigate();
   const warehouses = useData<Warehouse[]>('/warehouses');
   const full = ['Owner', 'Accountant'].includes(me.role);
   const [reason, setReason] = useState<Reason>(full && Number(row.quantity) <= 0 ? 'opening' : 'supplier');
   const [direction, setDirection] = useState<'increase' | 'decrease'>('increase');
-  const [warehouseId, setWarehouseId] = useState(row.warehouse_id || '');
+  const [warehouseId, setWarehouseId] = useState(me.warehouse_id || row.warehouse_id || viewing || '');
   const wid = warehouseId || warehouses.data?.[0]?.id || '';
   const needsCost = reason === 'opening' || (reason === 'count' && direction === 'increase');
   const save = useMutation({
@@ -45,7 +45,7 @@ function StockForm({ row, onClose }: { row: StockLine; onClose: () => void }) {
           <label className={direction === 'decrease' ? 'selected' : ''}><input type="radio" name="direction" checked={direction === 'decrease'} onChange={() => setDirection('decrease')}/>{t('Remove (damaged or lost)', 'घटाउने')}</label>
         </div>}
         <div className="form-grid">
-          <Select label={t('Warehouse', 'गोदाम')} value={wid} onChange={e => setWarehouseId(e.target.value)} required>{warehouses.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
+          <Select label={t('Warehouse', 'गोदाम')} value={wid} disabled={!!me.warehouse_id} onChange={e => setWarehouseId(e.target.value)} required>{warehouses.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
           <Field label={`${t('Quantity', 'परिमाण')} (${row.unit})`} name="quantity" type="number" min="0.0001" step="any" required autoFocus inputMode="decimal"
             max={reason === 'count' && direction === 'decrease' && row.warehouse_id === wid ? row.quantity : undefined}/>
           {needsCost && <Field label={t('Cost per unit (NPR)', 'प्रति एकाइ लागत (रु.)')} name="cost" type="number" min="0.01" step="any" required inputMode="decimal" defaultValue={Number(row.average_cost) > 0 ? row.average_cost : ''} hint={t('What you paid for one unit. Used to value stock and work out profit.', 'एक एकाइको खरिद मूल्य। मौज्दात र नाफा हिसाबका लागि।')}/>}

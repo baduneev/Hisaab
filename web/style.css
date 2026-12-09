@@ -1238,3 +1238,6 @@ td.row-actions .icon-button:hover { background: var(--color-mint); }
   .topbar-tools .warehouse-select { order: 10; flex: 1 0 100%; max-width: none; width: 100%; min-height: 44px; font-size: 0.875rem; }
   .warehouse-label { order: 10; flex: 1 0 100%; max-width: none; min-height: 44px; display: flex; align-items: center; }
 }
+
+.works-in { min-width: 12.5rem; }.works-in select { width: 100%; min-width: 12.5rem; }.works-in .field-error { display: block; margin-top: var(--space-2xs); }
+.field>small.field-error { color: var(--color-error); font-weight: 500; }

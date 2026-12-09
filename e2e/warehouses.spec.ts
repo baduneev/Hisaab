@@ -67,3 +67,84 @@ test('a one-warehouse company has no switcher', async ({ page }) => {
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.getByLabel('Viewing warehouse')).toHaveCount(0);
 });
+
+async function staffIn(request: APIRequestContext, role: string, warehouseId: string) {
+  const account = { email: role.toLowerCase() + '-' + crypto.randomUUID() + '@test.invalid', password: crypto.randomUUID() };
+  const added = await request.post('/api/v1/users', { data: { ...account, role, name: role + ' in Pokhara' } });
+  expect(added.status()).toBe(201);
+  const id = (await added.json()).id;
+  const patched = await request.patch('/api/v1/users/' + id, { data: { warehouse_id: warehouseId } });
+  expect(patched.ok()).toBeTruthy();
+  return { account, id };
+}
+
+test('transfer starts from my warehouse', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  const { account } = await staffIn(request, 'Warehouse', pokhara.id);
+  await signIn(page, account);
+  await page.goto('/new/transfer');
+  const from = page.getByLabel('From warehouse', { exact: true });
+  await expect(from).toBeDisabled();
+  await expect(from.locator('option:checked')).toHaveText('Pokhara warehouse');
+  const to = page.getByLabel('To warehouse', { exact: true });
+  await expect(to.locator('option')).not.toHaveCount(0);
+  const names = await to.locator('option').allTextContents();
+  expect(names.some(n => n.includes('Pokhara'))).toBe(false);
+  expect(names.some(n => n.includes('Kathmandu'))).toBe(true);
+});
+
+test('owner viewing All must choose a warehouse for an expense', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  await signIn(page, owner);
+  await page.goto('/new/expense');
+  await expect(page.getByLabel('Warehouse', { exact: true })).toHaveValue('');
+  await page.getByLabel('Amount (NPR)', { exact: true }).fill('150');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByText('Choose the warehouse this money belongs to')).toBeVisible();
+  await expect(page).toHaveURL(/\/new\/expense/);
+  await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: pokhara.name });
+  await expect(page.getByText('Choose the warehouse this money belongs to')).toHaveCount(0);
+  // Viewing Pokhara pre-fills it.
+  await page.getByLabel('Viewing warehouse').selectOption({ label: pokhara.name });
+  await page.goto('/new/expense');
+  await expect(page.getByLabel('Warehouse', { exact: true })).toHaveValue(pokhara.id);
+});
+
+test('owner moves money from Pokhara cash to Kathmandu cash', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  const cashIn = async () => Number((await (await request.get('/api/v1/reports/summary?warehouse=' + pokhara.id)).json()).cash_in_hand);
+  const before = await cashIn();
+  await signIn(page, owner);
+  await page.goto('/accounting');
+  await page.getByRole('link', { name: 'Move money between warehouses' }).click();
+  await expect(page.getByRole('heading', { name: /Move money between warehouses/ })).toBeVisible();
+  await page.getByLabel('From warehouse', { exact: true }).selectOption({ label: pokhara.name });
+  await page.getByLabel('From account', { exact: true }).selectOption({ label: 'Cash in hand' });
+  await page.getByLabel('To warehouse', { exact: true }).selectOption({ label: 'Kathmandu warehouse' });
+  await page.getByLabel('To account', { exact: true }).selectOption({ label: 'Cash in hand' });
+  await page.getByLabel('Amount (NPR)', { exact: true }).fill('1000');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Post transaction', exact: true }).click();
+  await expect(page.getByText('Posted', { exact: true }).first()).toBeVisible();
+  expect(await cashIn()).toBe(before - 1000);
+  await page.getByLabel('Viewing warehouse').selectOption({ label: pokhara.name });
+  await page.goto('/');
+  const after = Number((await (await request.get('/api/v1/reports/summary?warehouse=' + pokhara.id)).json()).cash);
+  await expect.poll(() => figure(page)).toBe(after);
+});
+
+test('owner sets Works in for a staff member', async ({ page, request }) => {
+  const { pokhara } = await warehouses(request);
+  const name = 'Counter ' + crypto.randomUUID().slice(0, 8);
+  const added = await request.post('/api/v1/users', { data: { email: 'sales-' + crypto.randomUUID() + '@test.invalid', password: crypto.randomUUID(), role: 'Sales', name } });
+  expect(added.status()).toBe(201);
+  const id = (await added.json()).id;
+  await signIn(page, owner);
+  await page.goto('/settings?tab=team');
+  const works = page.getByLabel(`Works in: ${name}`);
+  await expect(works).toHaveValue('');
+  await works.selectOption({ label: pokhara.name });
+  await expect.poll(async () => ((await (await request.get('/api/v1/users')).json()) as { id: string; warehouse_id: string | null }[]).find(u => u.id === id)?.warehouse_id).toBe(pokhara.id);
+  await page.reload();
+  await expect(page.getByLabel(`Works in: ${name}`)).toHaveValue(pokhara.id);
+});
