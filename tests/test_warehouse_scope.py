@@ -302,3 +302,24 @@ def test_insights_job_uses_the_requesters_warehouse(client, books):
     assert client.get(f"/api/v1/jobs/{own}").json()["result"]["metrics"] == expected
     as_owner(client)
     assert client.get(f"/api/v1/jobs/{narrowed}").json()["result"]["metrics"] == owner_view(client, "/api/v1/insights", w["ktm"]).json()["metrics"]
+
+
+@pytest.mark.parametrize("before", [None, "ktm"])
+def test_insights_result_is_not_shown_after_moving_warehouse(client, books, before):
+    w = books
+    member = add_member(client, "Viewer", "viewer@test.np", w[before] if before else None)
+    sign_in(client, "viewer@test.np")
+    job = client.post("/api/v1/jobs", json={"kind": "insights"}).json()["id"]
+    while run_one(client.app.state.session_factory):
+        pass
+    assert client.get(f"/api/v1/jobs/{job}").json()["result"]["metrics"]
+    as_owner(client)
+    client.patch(f"/api/v1/users/{member}", json={"warehouse_id": w["pkr"]})
+    sign_in(client, "viewer@test.np")
+    r = client.get(f"/api/v1/jobs/{job}")
+    assert r.status_code == 404 and "metrics" not in r.text
+    # A job run after the move is theirs to read.
+    fresh = client.post("/api/v1/jobs", json={"kind": "insights"}).json()["id"]
+    while run_one(client.app.state.session_factory):
+        pass
+    assert client.get(f"/api/v1/jobs/{fresh}").json()["result"]["warehouse_id"] == w["pkr"]

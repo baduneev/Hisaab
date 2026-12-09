@@ -347,10 +347,11 @@ def test_new_empty_warehouse_reports_are_zero(client, traded):
     overview = report(client, "summary", butwal)
     for key in ["cash", "cash_in_hand", "bank", "sales", "net_profit", "receivables", "payables", "inventory_value", "overdue"]:
         assert overview[key] == "0.00", key
-    assert overview["collections"] == overview["supplier_dues"] == overview["history"] == []
+    assert overview["collections"] == overview["supplier_dues"] == overview["history"] == overview["stock_alerts"] == []
     assert overview["checks"] == {"journal_balanced": True, "inventory_reconciled": True}
     insights = client.get(f"/api/v1/insights?warehouse={butwal}")
     assert insights.status_code == 200 and insights.json()["metrics"]["cash"] == "0.00"
+    assert "reorder" not in {card["id"] for card in insights.json()["cards"]}
 
 
 def test_summary_cash_is_per_warehouse(client, traded):

@@ -121,7 +121,10 @@ def summary(db, tenant_id, start=None, end=None, *, warehouse_id=None):
     product_stock = defaultdict(lambda: ZERO)
     for stock in stocks:
         product_stock[stock.product_id] += stock.quantity
-    stock_alerts = [{"id": p.id, "name": p.name, "sku": p.sku, "quantity": str(product_stock[p.id]), "reorder_level": str(p.reorder_level), "unit": p.unit, "href": f"/inventory?product={p.id}"} for p in products if p.reorder_level > 0 and product_stock[p.id] <= p.reorder_level]
+    stock_alerts = [{"id": p.id, "name": p.name, "sku": p.sku, "quantity": str(product_stock[p.id]), "reorder_level": str(p.reorder_level), "unit": p.unit, "href": f"/inventory?product={p.id}"} for p in products
+                    # One warehouse alerts only on products it keeps; a new, empty warehouse has nothing to reorder.
+                    # (Checked first: reading product_stock adds the key.)
+                    if (not warehouse_id or p.id in product_stock) and p.reorder_level > 0 and product_stock[p.id] <= p.reorder_level]
     last_query = select(m.Document.posted_at).where(m.Document.tenant_id == tenant_id, m.Document.status == "posted")
     last_post = db.scalar((last_query.where(document_filter(warehouse_id)) if warehouse_id else last_query).order_by(m.Document.posted_at.desc()).limit(1))
     return {"period": {"start": str(start), "end": str(end)}, "as_of": m.now().isoformat(), "last_posted_at": last_post.isoformat() if last_post else None,
@@ -188,9 +191,9 @@ def inventory_valuation(db, tenant_id, end=None, *, warehouse_id=None):
         row["quantity"] += movement.quantity
         row["value"] += movement.value
     result = []
-    for (product_id, warehouse_id), row in totals.items():
+    for (product_id, held_in), row in totals.items():
         if not row["quantity"] and not row["value"]:
             continue
-        product, warehouse = db.get(m.Product, product_id), db.get(m.Warehouse, warehouse_id)
-        result.append({"id": f"{product_id}:{warehouse_id}", "product_id": product_id, "name": product.name, "sku": product.sku, "warehouse": warehouse.name, "warehouse_id": warehouse_id, "quantity": str(row["quantity"]), "value": str(money(row["value"])), "average_cost": str((row["value"] / row["quantity"]).quantize(Decimal("0.000001"))) if row["quantity"] else "0"})
+        product, warehouse = db.get(m.Product, product_id), db.get(m.Warehouse, held_in)
+        result.append({"id": f"{product_id}:{held_in}", "product_id": product_id, "name": product.name, "sku": product.sku, "warehouse": warehouse.name, "warehouse_id": held_in, "quantity": str(row["quantity"]), "value": str(money(row["value"])), "average_cost": str((row["value"] / row["quantity"]).quantize(Decimal("0.000001"))) if row["quantity"] else "0"})
     return result

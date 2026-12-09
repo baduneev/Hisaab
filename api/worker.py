@@ -30,7 +30,9 @@ def run_one(factory):
                 if job.kind == "insights":
                     tenant_lock(db, job.tenant_id)
                     # The requester's warehouse as it is now, else the one they were viewing when they asked.
-                    job.result = insights.snapshot(db, job.tenant_id, assigned(user) or job.payload.get("warehouse_id"))
+                    warehouse_id = assigned(user) or job.payload.get("warehouse_id")
+                    # Kept with the result, so it is only shown to someone who still works in that warehouse.
+                    job.result = {**insights.snapshot(db, job.tenant_id, warehouse_id), "warehouse_id": warehouse_id}
                 elif job.kind == "pdf":
                     doc = owned(db, m.Document, job.payload["document_id"], job.tenant_id)
                     if not visible(user, doc):

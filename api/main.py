@@ -936,6 +936,10 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         if job.kind == "pdf" and job.payload.get("document_id"):
             # Its result is the whole PDF: only for someone who may still see the document.
             sc.readable(db, user, job.payload["document_id"])
+        own = sc.assigned(user)
+        if job.kind == "insights" and own and job.result and job.result.get("warehouse_id") != own:
+            # Worked out for another warehouse (or the whole company) before they were moved here.
+            raise HTTPException(404, "Record was not found in your company")
         return {"id": job.id, "kind": job.kind, "status": job.status, "result": job.result, "attempts": job.attempts}
 
     dist = Path(__file__).parent.parent / "dist"
