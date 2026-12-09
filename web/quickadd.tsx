@@ -79,7 +79,7 @@ export function ContactPicker({ value, onChange, contacts, customer, walkIn, lab
 /** "+ New product" inside an invoice line: name and price now, the rest from Inventory later. */
 export function QuickProduct({ onCreated, onCancel, priced, warehouseId, initialName = '' }: { onCreated: (p: Product) => void; onCancel: () => void; priced: boolean; warehouseId: string; initialName?: string }) {
   const { t, me } = useApp(); const cache = useQueryClient();
-  const [name, setName] = useState(initialName); const [price, setPrice] = useState(''); const [unit, setUnit] = useState('piece');
+  const [name, setName] = useState(initialName); const [price, setPrice] = useState(''); const [unit, setUnit] = useState(me.company.default_unit); const units = me.company.units;
   // Printing jobs, design work and delivery are services: priced per invoice, never stocked.
   const [service, setService] = useState(false);
   const [stock, setStock] = useState(''); const [cost, setCost] = useState('');
@@ -92,10 +92,8 @@ export function QuickProduct({ onCreated, onCancel, priced, warehouseId, initial
     // Stock on the shelf needs a cost, or the books cannot value it.
     if (!service && !noWarehouse && Number(stock) > 0 && !(Number(cost) > 0)) { setError(new Error(t('Enter the cost price for the stock on hand.', 'मौज्दातको लागत मूल्य लेख्नुहोस्।'))); return; }
     setBusy(true); setError(null);
-    // A readable, unique code: first letters of the name plus a short time stamp.
-    const sku = (name.trim().split(/\s+/).map(w => w[0]).join('').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 4) || 'P') + '-' + Date.now().toString(36).slice(-5).toUpperCase();
     try {
-      const product = await send<Product>('/products', { name: name.trim(), sku, unit: unit.trim() || (service ? 'job' : 'piece'), sale_price: priced && price ? price : '0', track_stock: !service });
+      const product = await send<Product>('/products', { name: name.trim(), unit, sale_price: priced && price ? price : '0', track_stock: !service });
       // Stock already on the shelf is recorded as opening stock, so the sale can be posted at a known cost.
       if (!service && Number(stock) > 0 && stockWarehouse) {
         const opening = await send<{ id: string }>('/documents', { kind: 'opening_stock', date: me.today, warehouse_id: stockWarehouse, lines: [{ product_id: product.id, quantity: stock, unit_price: cost || '0' }] });
@@ -110,8 +108,8 @@ export function QuickProduct({ onCreated, onCancel, priced, warehouseId, initial
   return <div className="quick-add quick-product" role="group" aria-label="New product">
     <Field label={t('Product name', 'वस्तुको नाम')} value={name} autoFocus minLength={2} maxLength={180} autoComplete="off" onChange={e => setName(e.target.value)} onKeyDown={enterTo(add)}/>
     {priced && <Field label={t('Selling price (Rs.)', 'बिक्री मूल्य (रु.)')} type="number" min="0" step="any" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} onKeyDown={enterTo(add)}/>}
-    <Field label={t('Unit', 'एकाइ')} value={unit} maxLength={30} onChange={e => setUnit(e.target.value)} onKeyDown={enterTo(add)}/>
-    <label className="check-row quick-service"><input type="checkbox" checked={service} onChange={e => { setService(e.target.checked); if (e.target.checked && unit === 'piece') setUnit('job'); if (!e.target.checked && unit === 'job') setUnit('piece'); }}/><span><strong>{t('Service or made-to-order', 'सेवा वा अर्डर अनुसार')}</strong> {t('No stock is kept; set the price on each invoice (printing jobs, design, delivery).', 'मौज्दात राखिँदैन; हरेक बीजकमा मूल्य राख्नुहोस्।')}</span></label>
+    <Select label={t('Unit', 'एकाइ')} value={unit} onChange={e => setUnit(e.target.value)}>{units.map(u => <option key={u}>{u}</option>)}</Select>
+    <label className="check-row quick-service"><input type="checkbox" checked={service} onChange={e => { setService(e.target.checked); if (e.target.checked && unit === me.company.default_unit && units.includes('job')) setUnit('job'); if (!e.target.checked && unit === 'job') setUnit(me.company.default_unit); }}/><span><strong>{t('Service or made-to-order', 'सेवा वा अर्डर अनुसार')}</strong> {t('No stock is kept; set the price on each invoice (printing jobs, design, delivery).', 'मौज्दात राखिँदैन; हरेक बीजकमा मूल्य राख्नुहोस्।')}</span></label>
     {!service && <>    <Field label={t('Stock on hand', 'हातमा रहेको मौज्दात')} type="number" min="0" step="any" inputMode="decimal" value={noWarehouse ? '' : stock} disabled={noWarehouse} placeholder="0" aria-describedby={noWarehouse ? 'quick-stock-hint' : undefined} onChange={e => setStock(e.target.value)} onKeyDown={enterTo(add)}/>
     <Field label={t('Cost price (Rs.)', 'लागत मूल्य (रु.)')} type="number" min="0" step="any" inputMode="decimal" value={cost} disabled={noWarehouse || !(Number(stock) > 0)} required={!noWarehouse && Number(stock) > 0} onChange={e => setCost(e.target.value)} onKeyDown={enterTo(add)}/>
     {noWarehouse && <p id="quick-stock-hint" className="quick-add-note">{t('Choose the warehouse first', 'पहिले गोदाम छान्नुहोस्')}</p>}

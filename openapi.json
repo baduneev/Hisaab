@@ -338,6 +338,42 @@
         }
       }
     },
+    "/api/v1/company/units": {
+      "put": {
+        "summary": "Company Units",
+        "operationId": "company_units_api_v1_company_units_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/company/warehouse-notice/dismiss": {
       "post": {
         "summary": "Dismiss Warehouse Notice",
@@ -700,6 +736,45 @@
         },
         "responses": {
           "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/next-sku": {
+      "get": {
+        "summary": "Product Next Sku",
+        "operationId": "product_next_sku_api_v1_products_next_sku_get",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "General",
+              "title": "Category"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -3634,8 +3709,8 @@
           "sku": {
             "type": "string",
             "maxLength": 60,
-            "minLength": 1,
-            "title": "Sku"
+            "title": "Sku",
+            "default": ""
           },
           "category": {
             "type": "string",
@@ -3647,16 +3722,14 @@
           "unit": {
             "type": "string",
             "maxLength": 30,
-            "minLength": 1,
             "title": "Unit",
-            "default": "piece"
+            "default": ""
           },
           "pack_unit": {
             "type": "string",
             "maxLength": 30,
-            "minLength": 1,
             "title": "Pack Unit",
-            "default": "pack"
+            "default": ""
           },
           "pack_size": {
             "anyOf": [
@@ -3719,8 +3792,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "name",
-          "sku"
+          "name"
         ],
         "title": "ProductIn"
       },
@@ -3815,6 +3887,32 @@
           "token"
         ],
         "title": "ResetToken"
+      },
+      "UnitsIn": {
+        "properties": {
+          "units": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Units"
+          },
+          "default_unit": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Default Unit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "units",
+          "default_unit"
+        ],
+        "title": "UnitsIn"
       },
       "UserIn": {
         "properties": {
