@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
-import { ApiError } from './api';
+import { ApiError, withWarehouse } from './api';
 import { useApp } from './context';
 import { Button, ErrorNotice, Modal } from './components';
 
@@ -53,7 +53,7 @@ function fileName(disposition: string | null) {
 /* company: the account this backup is for. The server refuses if the browser is now signed in to another company,
    so a file kept up to date for one company is never overwritten with another company's books. */
 async function fetchWorkbook(company: string): Promise<{ blob: Blob; name: string }> {
-  const response = await fetch(`/api/v1/exports/workbook?company=${encodeURIComponent(company)}`, { credentials: 'same-origin' });
+  const response = await fetch('/api/v1' + withWarehouse(`/exports/workbook?company=${encodeURIComponent(company)}`), { credentials: 'same-origin' });
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event('hisaab:session-expired'));
     const body = await response.json().catch(() => ({}));

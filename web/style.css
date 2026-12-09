@@ -1227,3 +1227,8 @@ td.row-actions .icon-button:hover { background: var(--color-mint); }
 /* With VAT rows above it, the Total is no longer the first row: keep the double rule on Total only. */
 .document-totals>span.vat-row strong { font-weight: 400; font-stretch: normal; border-bottom: 0; padding-bottom: 0; font-size: 0.9375rem; }
 .document-totals>span.vat-row+span:not(.vat-row) strong { font-weight: 650; font-stretch: 112%; font-variant-numeric: tabular-nums; border-bottom: 4px double currentColor; padding-bottom: 1px; color: var(--color-ink); }
+
+/* Warehouse being viewed: a plain select in the top bar, and the plain-text version staff see. */
+.topbar-tools .warehouse-select { width: auto; max-width: 11rem; min-height: 34px; font-size: 0.8125rem; padding-block: var(--space-2xs); text-overflow: ellipsis; }
+.warehouse-label { font-size: 0.8125rem; font-weight: 500; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+@media(max-width:640px) { .topbar-tools .warehouse-select, .warehouse-label { max-width: 5.5rem; font-size: 0.75rem; } .topbar-tools .warehouse-select { padding-inline: var(--space-xs) 22px; background-position: right 6px center; } }
