@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Me } from './api';
 import { api, setViewingWarehouse } from './api';
@@ -14,18 +14,20 @@ export function AppProvider({ me, children }: { me: Me; children: ReactNode }) {
   // theirs by the server, so they send nothing. A saved choice for a warehouse that no longer exists is dropped.
   const cache = useQueryClient();
   const storeKey = 'hisaab.warehouse.' + me.id;
-  const [warehouse, setWarehouseState] = useState(() => {
-    const saved = me.warehouse_id ? '' : localStorage.getItem(storeKey) ?? '';
-    const valid = me.warehouses.some(w => w.id === saved) ? saved : '';
-    setViewingWarehouse(valid);
-    return valid;
-  });
+  const choose = (id: string) => me.warehouse_id || !me.warehouses.some(w => w.id === id) ? '' : id;
+  const [chosen, setChosen] = useState(() => choose(localStorage.getItem(storeKey) ?? ''));
+  // A saved or current choice that is no longer one of this company's warehouses (deleted, user reassigned,
+  // another user signed in) falls back to all warehouses and is forgotten.
+  const warehouse = choose(chosen);
+  // Layout effects run before any child starts fetching, so the first requests already carry the choice.
+  useLayoutEffect(() => { setViewingWarehouse(warehouse); }, [warehouse]);
+  useEffect(() => { if (chosen !== warehouse) { localStorage.removeItem(storeKey); setChosen(warehouse); } }, [chosen, warehouse, storeKey]);
   const setWarehouse = (id: string) => {
     if (id === warehouse) return;
     setViewingWarehouse(id);
     if (id) localStorage.setItem(storeKey, id); else localStorage.removeItem(storeKey);
     cache.removeQueries({ predicate: query => query.queryKey[0] !== 'me' });
-    setWarehouseState(id);
+    setChosen(id);
   };
   useEffect(() => { localStorage.setItem('hisaab.language', language); document.documentElement.lang = language; }, [language]);
   useEffect(() => { localStorage.setItem('hisaab.calendar', calendar); }, [calendar]);
