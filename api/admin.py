@@ -47,7 +47,12 @@ def main(argv=None):
     create.add_argument("--name", required=True, help="Owner's full name")
     create.add_argument("--email", required=True, help="Owner's sign-in email")
     create.add_argument("--first-only", action="store_true", help="Require an empty company list for initial pilot setup")
+    fill = commands.add_parser("fill-print-demo", help="Add two months of print-shop sample trading to a demo company")
+    fill.add_argument("--email", required=True, help="Sign-in email of a user in the demo company (entries are made as them)")
+    fill.add_argument("--rename", help="New name for the demo company")
     args = parser.parse_args(argv)
+    if args.command == "fill-print-demo":
+        return fill_demo(args)
 
     password = os.environ.get("HISAAB_OWNER_PASSWORD")
     if not password:
@@ -72,6 +77,22 @@ def main(argv=None):
             user = create_company(db, data)
             print(f"Created company '{data.company}' with Owner {user.email}")
     except CompanyExists as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    return 0
+
+
+def fill_demo(args):
+    from .print_demo import NotADemo, fill_print_demo
+    _, factory = m.database(settings.database_url)
+    try:
+        with factory.begin() as db:
+            user = db.scalar(select(m.User).where(m.User.email == args.email.lower()))
+            if not user:
+                raise NotADemo(f"No account with {args.email}")
+            added = fill_print_demo(db, user, rename=args.rename)
+            print(f"Added demo data to '{db.get(m.Tenant, user.tenant_id).name}': {added}")
+    except NotADemo as error:
         print(str(error), file=sys.stderr)
         return 1
     return 0
