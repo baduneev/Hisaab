@@ -139,16 +139,16 @@ function score(p: ProductOption, query: string) {
  * type a few letters of the name or code, arrow to the match, press Enter. Each result shows
  * price and stock, and the last row creates a new product from what was typed.
  */
-export function ProductPicker({ label, products, loading = false, value, stock, usedIds, canCreate, onSelect, onCreate }: {
-  label: string; products: ProductOption[]; loading?: boolean; value: string; stock: Record<string, number>; usedIds: string[];
+export function ProductPicker({ label, products, loading = false, failed = false, value, stock, usedIds, canCreate, onSelect, onCreate }: {
+  label: string; products: ProductOption[]; loading?: boolean; failed?: boolean; value: string; stock: Record<string, number>; usedIds: string[];
   canCreate: boolean; onSelect: (p: ProductOption) => void; onCreate: (name: string) => void;
 }) {
   const { t } = useApp(); const id = useId();
   const selected = products.find(p => p.id === value);
   const [query, setQuery] = useState(''); const [open, setOpen] = useState(false); const [active, setActive] = useState(0);
   const results = useMemo(() => products.map(p => [p, score(p, query)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name)).slice(0, 8).map(([p]) => p), [products, query]);
-  // No create row until the list has loaded: Enter would otherwise start a duplicate of a product that exists.
-  const createRow = canCreate && !loading && query.trim().length >= 2 && !products.some(p => [p.name, p.sku || ''].some(v => v.toLowerCase() === query.trim().toLowerCase()));
+  // No create row until the list has loaded, or when it failed to: Enter would otherwise start a duplicate of a product that exists.
+  const createRow = canCreate && !loading && !failed && query.trim().length >= 2 && !products.some(p => [p.name, p.sku || ''].some(v => v.toLowerCase() === query.trim().toLowerCase()));
   const count = results.length + (createRow ? 1 : 0);
   useEffect(() => { setActive(0); }, [query]);
   function choose(index: number) {
@@ -186,7 +186,7 @@ export function ProductPicker({ label, products, loading = false, value, stock, 
       {createRow && <li id={`${id}-opt-${results.length}`} role="option" aria-selected={active === results.length} className={`pick-create ${active === results.length ? 'active' : ''}`} onMouseDown={e => { e.preventDefault(); choose(results.length); }} onMouseEnter={() => setActive(results.length)}>
         <Plus size={16}/><span>{t('Create', 'नयाँ बनाउनुहोस्')} “{query.trim()}”</span>
       </li>}
-      {!count && <li className="pick-empty">{loading ? t('Loading products…', 'वस्तुहरू लोड हुँदैछन्…') : query.trim().length < 2 && canCreate ? t('Keep typing to search or create a product', 'खोज्न वा नयाँ बनाउन लेख्नुहोस्') : t('No matching product', 'मिल्दो वस्तु छैन')}</li>}
+      {!count && <li className="pick-empty">{failed ? t('Couldn’t load your products. Check your connection and reload the page.', 'वस्तुहरू लोड हुन सकेनन्। इन्टरनेट जाँचेर पृष्ठ फेरि खोल्नुहोस्।') : loading ? t('Loading products…', 'वस्तुहरू लोड हुँदैछन्…') : query.trim().length < 2 && canCreate ? t('Keep typing to search or create a product', 'खोज्न वा नयाँ बनाउन लेख्नुहोस्') : t('No matching product', 'मिल्दो वस्तु छैन')}</li>}
     </ul>}
   </div>;
 }
