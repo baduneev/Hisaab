@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from . import models as m
 from .schemas import ProductIn, ContactIn, DocumentIn
+from .products import prepare, DEFAULT_UNITS
 from .accounting import owned, tenant_lock, create_document, post_document, audit, first_warehouse, ACCOUNTS, money
 
 TEMPLATES = {
@@ -35,7 +36,11 @@ def parse_csv(text):
 def preview(db, user, data):
     rows = parse_csv(data.csv)
     normalized, errors, seen = [], [], set()
+    # A new category's first spelling in the file, so "Tiles" and "tiles" in one file stay one category.
+    categories = {}
     warehouse_id = None
+    # Locked before SKUs are generated, as when one product is saved.
+    tenant = tenant_lock(db, user.tenant_id) if data.kind == "products" else None
     if data.kind == "opening_balances":
         # Checked here so a wrong warehouse shows in the preview, not at commit.
         if data.warehouse_id and not db.scalar(select(m.Warehouse.id).where(m.Warehouse.tenant_id == user.tenant_id, m.Warehouse.id == data.warehouse_id)):
@@ -46,7 +51,8 @@ def preview(db, user, data):
         try:
             row = {k: v for k, v in row.items() if v != ""}
             if data.kind == "products":
-                value = ProductIn.model_validate(row).model_dump(mode="json")
+                value = prepare(db, tenant, ProductIn.model_validate(row), taken=frozenset(seen)).model_dump(mode="json")
+                value["category"] = categories.setdefault(value["category"].lower(), value["category"])
                 if value["sku"] in seen or db.scalar(select(m.Product.id).where(m.Product.tenant_id == user.tenant_id, m.Product.sku == value["sku"])):
                     raise ValueError("SKU already exists in this company or file")
                 seen.add(value["sku"])
@@ -81,8 +87,19 @@ def preview(db, user, data):
     return batch
 
 
+def check_products_still_fit(db, tenant, rows):
+    """Settings or other people may have changed things since the preview: refuse rows that no longer fit, by row number."""
+    allowed = tenant.units or DEFAULT_UNITS
+    for index, row in enumerate(rows, start=2):
+        for value in dict.fromkeys((row["unit"], row["pack_unit"])):
+            if value not in allowed:
+                raise HTTPException(422, f"Row {index}: unit “{value}” was removed from your units after the preview. Add it back in Settings > Company, or change the file and upload it again.")
+        if db.scalar(select(m.Product.id).where(m.Product.tenant_id == tenant.id, m.Product.sku == row["sku"])):
+            raise HTTPException(409, f"Row {index}: SKU {row['sku']} was taken after the preview. Upload the file again to get new codes.")
+
+
 def commit(db, user, batch_id, key):
-    tenant_lock(db, user.tenant_id)
+    tenant = tenant_lock(db, user.tenant_id)
     batch = owned(db, m.ImportBatch, batch_id, user.tenant_id)
     if not key or not 8 <= len(key) <= 128:
         raise HTTPException(422, "An Idempotency-Key is required")
@@ -93,6 +110,8 @@ def commit(db, user, batch_id, key):
         return batch
     if batch.errors:
         raise HTTPException(422, "Fix the preview errors and upload the file again")
+    if batch.kind == "products":
+        check_products_still_fit(db, tenant, batch.rows)
     if batch.kind in {"products", "contacts"}:
         schema, model = (ProductIn, m.Product) if batch.kind == "products" else (ContactIn, m.Contact)
         for row in batch.rows:

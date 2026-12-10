@@ -203,6 +203,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/company/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Company Units */
+        put: operations["company_units_api_v1_company_units_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/company/warehouse-notice/dismiss": {
         parameters: {
             query?: never;
@@ -356,6 +373,23 @@ export interface paths {
         put?: never;
         /** Add Product */
         post: operations["add_product_api_v1_products_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/next-sku": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Product Next Sku */
+        get: operations["product_next_sku_api_v1_products_next_sku_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1373,7 +1407,10 @@ export interface components {
         ProductIn: {
             /** Name */
             name: string;
-            /** Sku */
+            /**
+             * Sku
+             * @default
+             */
             sku: string;
             /**
              * Category
@@ -1382,12 +1419,12 @@ export interface components {
             category: string;
             /**
              * Unit
-             * @default piece
+             * @default
              */
             unit: string;
             /**
              * Pack Unit
-             * @default pack
+             * @default
              */
             pack_unit: string;
             /**
@@ -1439,6 +1476,13 @@ export interface components {
         ResetToken: {
             /** Token */
             token: string;
+        };
+        /** UnitsIn */
+        UnitsIn: {
+            /** Units */
+            units: string[];
+            /** Default Unit */
+            default_unit: string;
         };
         /** UserIn */
         UserIn: {
@@ -1828,6 +1872,39 @@ export interface operations {
             };
         };
     };
+    company_units_api_v1_company_units_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnitsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     dismiss_warehouse_notice_api_v1_company_warehouse_notice_dismiss_post: {
         parameters: {
             query?: never;
@@ -2156,6 +2233,37 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    product_next_sku_api_v1_products_next_sku_get: {
+        parameters: {
+            query?: {
+                category?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

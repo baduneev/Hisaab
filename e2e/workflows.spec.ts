@@ -274,3 +274,39 @@ test('appearance can follow the device', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('button', { name: 'Match device' })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('units come from Settings; a new product gets a category and an SKU made for it', async ({ page }) => {
+  await page.goto('/settings?tab=company');
+  const units = page.getByRole('list', { name: 'Units' });
+  await expect(units.getByText('piece', { exact: true })).toBeVisible();
+  if (!(await units.getByText('quintal', { exact: true }).count())) {
+    await page.getByLabel('Add a unit').fill('quintal');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Save units' }).click();
+    await expect(page.getByText('Units saved.')).toBeVisible();
+  }
+  // Size pricing needs sq ft, so it has no remove button.
+  await expect(units.getByRole('button', { name: 'Remove sq ft' })).toHaveCount(0);
+
+  const stamp = Date.now().toString(36);
+  await page.goto('/inventory');
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByLabel('Product name', { exact: true }).fill('Cement bag ' + stamp);
+  await page.getByLabel('Category').selectOption({ label: 'New category…' });
+  await page.getByLabel('New category name').fill('Cement ' + stamp);
+  await expect(page.getByLabel('SKU', { exact: true })).toHaveValue(/^CEM-\d{4}$/);
+  const sku = await page.getByLabel('SKU', { exact: true }).inputValue();
+  await page.getByLabel('Base unit', { exact: true }).selectOption('quintal');
+  await page.getByLabel('Sale price (NPR)').fill('1200');
+  await page.getByRole('button', { name: 'Save product' }).click();
+  await expect(page.locator('.modal')).toHaveCount(0);
+  await page.getByPlaceholder(/Search products/).fill(sku);
+  const row = page.getByRole('row').filter({ hasText: sku });
+  await expect(row).toContainText('Cement ' + stamp);
+  await expect(row).toContainText('quintal');
+
+  // The next product in that category offers it in the list and the next code.
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByLabel('Category').selectOption({ label: 'Cement ' + stamp });
+  await expect(page.getByLabel('SKU', { exact: true })).toHaveValue('CEM-' + String(Number(sku.slice(4)) + 1).padStart(4, '0'));
+});

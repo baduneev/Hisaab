@@ -4,6 +4,10 @@ from uuid import uuid4
 from sqlalchemy import false, true, Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, CheckConstraint, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
+# The units a new company starts with. Kept here so the Tenant default and api/products.py share one list.
+DEFAULT_UNITS = ["piece", "kg", "gram", "litre", "ml", "metre", "bottle", "box", "bag", "packet", "pack",
+                 "carton", "dozen", "set", "pair", "roll", "sheet", "sq ft", "sq m", "job"]
+
 
 def uid():
     return str(uuid4())
@@ -33,6 +37,9 @@ class Tenant(Base):
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
     # Off by default: retailers see simple accounting; firms with an accountant switch this on.
     advanced_accounting: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The units products may use, chosen in Settings; see api/products.py for the starting list.
+    units: Mapped[list] = mapped_column(JSON, default=lambda: list(DEFAULT_UNITS))
+    default_unit: Mapped[str] = mapped_column(String(30), default="piece", server_default="piece")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
