@@ -1,7 +1,8 @@
 # Keeps a fork's main branch up to date with the repository it was forked from, the same as
 # pressing "Sync fork" on GitHub. Production (Vercel) deploys from the fork's main, so a merge
-# upstream reaches the live site within about 15 minutes, with database migrations run by the
-# build (scripts/vercel-build.mjs).
+# upstream reaches the live site with database migrations run by the build
+# (scripts/vercel-build.mjs). The parent pushes each change here at once (deploy-fork.yml);
+# this schedule is a backup, since GitHub does not reliably run schedules in forks.
 #
 # Runs only in forks; in the parent repository every run is skipped.
 #

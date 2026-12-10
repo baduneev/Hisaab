@@ -1,0 +1,54 @@
+# Pushes every change on this repository's main into the fork that production deploys from
+# (Vercel builds the fork's main and runs migrations, see scripts/vercel-build.mjs). This makes
+# a merge here reach the live site within a minute or two. The fork's own sync-fork.yml
+# schedule stays as a backup, but GitHub does not reliably run schedules in forks.
+#
+# Runs only in the parent repository; in forks every run is skipped.
+#
+# Needs a repository secret DEPLOY_FORK_TOKEN: a fine-grained personal access token made by the
+# fork's owner, for the fork repository only, with "Contents: Read and write" and
+# "Workflows: Read and write". Without it the run only prints a notice. The fork defaults to
+# pwnjoshi/Hisaab; set a repository variable DEPLOY_FORK to change it.
+name: Deploy to production fork
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-fork
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Bring the fork's main up to date
+        env:
+          GH_TOKEN: ${{ secrets.DEPLOY_FORK_TOKEN }}
+          FORK: ${{ vars.DEPLOY_FORK || 'pwnjoshi/Hisaab' }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -u
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::DEPLOY_FORK_TOKEN is not set, so $FORK was not updated. It will catch up on its own sync or when someone presses Sync fork."
+            exit 0
+          fi
+          if result=$(gh api -X POST "repos/$FORK/merge-upstream" -f branch="$BRANCH" 2>err.txt); then
+            message=$(jq -r '.message' <<<"$result")
+            echo "$message"
+            echo "**$FORK $BRANCH:** $message ($(jq -r '.merge_type' <<<"$result"))" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          error=$(cat err.txt)
+          echo "$error"
+          if grep -qE "HTTP 409|conflict" <<<"$error"; then
+            echo "::error::$FORK's $BRANCH has commits that conflict with this repository. Open the fork on GitHub and resolve them (Sync fork shows what conflicts)."
+          elif grep -qE "HTTP 40[134]" <<<"$error"; then
+            echo "::error::DEPLOY_FORK_TOKEN cannot update $FORK. It may have expired, or it lacks Contents and Workflows write access to that repository."
+          else
+            echo "::error::Sync failed: $error"
+          fi
+          exit 1
