@@ -1,322 +1,237 @@
-# Hisaab QA audit report
+# Hisaab QA audit report (round 3)
 
-**Date:** 8 December 2026 (two rounds on the same day)
-**Branch audited:** `vat-discount`, including the uncommitted VAT/discount work
-**Environment:** local only. Tests used throwaway SQLite files and freshly created PostgreSQL databases on the local Docker server (`127.0.0.1:55438`). Browser tests ran against the local dev servers (API on 8008, web on 5188) and the demo company. No production database, keys or customer data were used.
-**App source changed during audit:** none. Only test files were added. **All 12 bugs were fixed afterwards, at the owner's request; see section 8.**
+**Date:** 10 December 2026
+**Branch audited:** `product-setup` at `a63af84`. That is `main` (warehouse books, PR #16; Pawan's PR #15; deploy-time migrations, PR #17) plus the unpushed units, SKU and category work.
+**Scope:** everything changed since the round 1–2 audit of 8 December, which found 12 bugs (all since fixed; that report is in git history at `6a8e907`). The changes are 30 files, about 1,470 lines: warehouse books, warehouse-scoped staff, moving money between warehouses, migrations on deploy, company units, generated SKUs and the category picker. The round 1–2 tests still run in the full suite and still pass.
+**Environment:** local only. Tests used throwaway SQLite files and freshly created PostgreSQL databases on the local Docker server (`127.0.0.1:55438`). Browser tests ran against the local dev servers (API 8008, web 5188) and the demo company. No production database, keys or customer data were used.
+**App source changed during audit:** none. Only test files were added (section 6).
 
 ## 1. Executive summary
 
-**Verdict: the books are sound.** Postings balance, the reports agree with each other and with an independent recompute, and posted records cannot be edited or deleted. Two bugs in the new VAT work should be fixed before it ships: VAT drafts can't be edited, and the draft screen shows a total without VAT. One performance problem will hurt real shops within a year of use. Money amounts are silent to screen readers.
+**Verdict: the warehouse books are sound, and staff can't see or touch another warehouse's records.** Every invariant holds per warehouse as well as for the whole company. Money and stock moved between warehouses net to zero, and staff assigned to one warehouse got a 404 or 403 on every attempt to reach the other one. I found no Critical, High or Medium bugs. The six Low findings are rough edges in the product-setup work and in warehouse naming. One of them (BUG-013) can lead someone on a slow connection to create a duplicate product.
 
 | Severity | Count | Bugs |
 |---|---|---|
 | Critical | 0 | none |
-| High | 2 | BUG-001 VAT drafts can't be edited; BUG-003 the overview and statements slow down sharply as invoices pile up |
-| Medium | 5 | BUG-002 no way to refund a customer after a paid sale is returned; BUG-005 negative amounts export to CSV as text; BUG-007 the draft's "Estimated total" leaves out VAT; BUG-008 screen readers read money amounts as blank; BUG-009 a receipt reversed by a journal still marks the invoice paid |
-| Low | 5 | BUG-004 extreme amounts cause a server error; BUG-006 the audit log never says who made a change; BUG-010 pack quantities beyond 4 decimals differ between invoice and stock; BUG-011 the backup filename uses the UTC date; BUG-012 the dev-server origin is allowed on every deployment |
+| High | 0 | none |
+| Medium | 0 | none |
+| Low | 6 | BUG-013 product picker offers "Create" first while the list loads; BUG-014 a unit removed after an import preview is still imported; BUG-015 a category's capitals can't be corrected; BUG-016 two spellings of a new category in one CSV stay two; BUG-017 duplicate warehouse names are accepted; BUG-018 an import whose generated SKU was taken gives a vague error |
 
-BUG-001 and BUG-007 come from the VAT work on this branch. The rest were already in `main`.
+BUG-013 to BUG-016 and BUG-018 come from the product-setup work on this branch. BUG-017 is in `main`.
+
+**Update after the audit (10 Dec 2026):** All six bugs (BUG-013 to BUG-018) are now fixed on `product-setup`; each bug section says how. Section 6 has the test runs after the fixes.
 
 **What held up under testing:**
-- Every accounting invariant, on a dataset of more than 50 postings spread over October–December.
-- Isolation between companies, across 12 endpoints called with another company's IDs.
-- Role permissions on every mutating endpoint.
-- Double-submit protection.
-- Two cashiers paying the same invoice at once, and two people editing the same draft at once (Postgres).
-- Period locks, including on imports.
-- Escaping of user text in PDFs and CSVs.
-- Bank statement import and matching rules.
-- The AI insights fallback when no provider is set up, and its rate limit.
-- Forms: input survives server errors, an expired session and going offline; bad prices and discounts are caught before saving.
-- Keyboard sign-in with visible focus in a sensible order.
+- A two-warehouse dataset of 58 postings from 1 October to today, including:
+  - credit and cash sales in both warehouses;
+  - part and full receipts;
+  - an advance;
+  - stock and money moved between warehouses;
+  - a return with a refund;
+  - a reversed receipt;
+  - a journal touching both warehouses;
+  - a stock adjustment.
 
-**Baseline before the audit:** SQLite 125 passed, 6 skipped (Postgres-only); Postgres 131 passed; browser 33 passed.
+  Every invariant held for each warehouse separately and for the company as a whole.
+- Receipts land in their invoice's warehouse, even when entered under the other warehouse.
+- A receipt can't settle invoices in two warehouses, and an advance can't settle another warehouse's invoice.
+- Staff assigned to Pokhara (Sales, Warehouse, Viewer) see none of Kathmandu's records:
+  - document lists, contacts, aging and statements;
+  - every report;
+  - insights.
+
+  Opening a Kathmandu document, PDF, ticket or PDF job gets a 404. Creating, editing, posting or reversing there gets a 403.
+- A Viewer's reports are identical to the owner's Pokhara view.
+- Warehouse staff can move stock out of their warehouse but not into it from another, and can't move money.
+- Moving more stock than is held is refused and leaves nothing behind. So are a move to the same warehouse, a move into another company's warehouse, and a move dated in a locked period.
+- PostgreSQL concurrency:
+  - Two people moving the same stock at once: one succeeds and the other is refused, and stock never goes negative.
+  - Four people adding products with blank SKUs at once get `TIL-0001` to `TIL-0004`, with no clash.
+- Mass assignment: input models share a base that refuses unknown fields (`extra="forbid"`). The one exception, `JobIn`, silently ignores them. Either way, the new routes can't be used to set `tenant_id`, `status` or totals.
+- Units, SKUs and categories:
+  - Units have length limits and a 60-unit cap.
+  - A unit still in use can't be removed.
+  - An unlisted unit is refused.
+  - Only roles with product rights can see the next SKU or change units.
+
+**Baseline before this audit:** SQLite 271 passed, 8 skipped; PostgreSQL 278 passed, 1 skipped; browser 62 passed, 1 skipped, 1 failed. The browser failure was a timing flake (it then passed 5 times in a row), and it led to BUG-013.
 **Final run:** see section 6.
 
 ## 2. Feature inventory
 
-| Feature | Entry points | Key files | Coverage before audit | Tier | Status |
+Tiers are for this audit: P0 = money and isolation, P1 = setup and data entry, P2 = everything else. "Coverage before" is what the suite had before this audit.
+
+| Feature | Entry points | Key files | Coverage before | Tier | Status |
 |---|---|---|---|---|---|
-| Sign-in, sessions, logout, password reset, throttling | `/auth/*`, `/me/password` | `main.py`, `security.py`, `ratelimit.py` | good | P0 | **Pass**: existing tests, plus new tests that a token stops working after logout and that sign-in works by keyboard alone |
-| Roles (Owner, Accountant, Sales, Warehouse, Viewer) | every endpoint | `security.py`, `main.py` | partial | P0 | **Pass**: sweep of 12 owner/finance actions × 3 roles, plus 8 write attempts as Viewer |
-| Chart of accounts | `/accounts` | `accounting.py` (`ACCOUNTS`) | n/a | P0 | **N/A**: the chart is fixed in code; there is no create, edit or archive |
-| Sales, quotations, purchases, receipts, bills, returns | `/documents`, `/documents/{id}/post` | `accounting.py` | good | P0 | **Pass**, except BUG-001, BUG-002 and BUG-007 |
-| Payments and allocations (partial, full, over-payment) | `/documents`, `/payments/{id}/allocate` | `accounting.py` | good | P0 | **Pass**, except BUG-009 (reversal by journal) |
-| Refunds and credit notes | `sale_return`, `purchase_return` | `accounting.py` | good | P0 | **Partial**: the return itself is correct; there is no way to pay the money back (BUG-002) |
-| Journals and reversals | `kind=journal` | `accounting.py` | good | P0 | **Pass**, but see BUG-009 |
-| Ledger and trial balance | `/journals`, `/reports/trial-balance` | `reports.py` | partial | P0 | **Pass** |
-| P&L, balance sheet, cash flow | `/reports/financial-statements` | `reports.py` | partial | P0 | **Pass** |
-| VAT (internal 13%) | sale and quotation lines, `/reports/summary` | `vat.py`, `accounting.py`, `transactions.tsx` | good (new) | P0 | **Fail**: BUG-001, BUG-007 |
-| Period lock | `/periods/lock` | `main.py`, `accounting.py` | good | P0 | **Pass**, including imports |
-| Bank statement import and match | `/bank-statements*` | `main.py` | partial | P0 | **Pass**: duplicate file, wrong amount, cash document, double match and four kinds of bad rows are all refused |
-| Company isolation | all `{id}` routes | `accounting.owned` | partial | P0 | **Pass** |
-| Contacts, products, warehouses, stock | `/contacts`, `/products`, `/stock*` | `main.py` | good | P1 | **Pass**, except BUG-010 (pack rounding) |
-| CSV, PDF and Excel exports | `/reports/export`, `/documents/{id}/pdf`, `/exports/workbook` | `main.py`, `pdf.py`, `workbook.py` | partial | P1 | **Partial**: numbers match, but negative values are mangled (BUG-005) |
-| Backup download | Settings → Backup | `backup.tsx` | partial | P1 | **Partial**: contents fine; filename date is wrong around midnight (BUG-011) |
-| Imports | `/imports/*` | `imports.py` | good | P1 | **Pass** |
-| Overview dashboard and statements | `/reports/summary`, `/contacts/{id}/statement` | `reports.py`, `main.py` | partial | P1 | **Fail on scale**: BUG-003 |
-| Jobs and job tickets | `/documents/{id}/job`, `/ticket` | `main.py` | good | P1 | **Pass** |
-| Forms (new sale, edit draft) | web | `transactions.tsx`, `forms.tsx` | partial | P1 | **Pass**: input kept on server error, session expiry and offline; empty price blocked; discount over 100% blocked; empty discount saves as 0 |
-| Accessibility | web | `charts.tsx`, `style.css` | none | P1 | **Fail**: BUG-008. axe found no other serious or critical issues on 11 screens |
-| Request origin check | all writes | `main.py` | partial | P1 | **Pass with note**: foreign origins get 403; the dev origin is always allowed (BUG-012) |
-| AI insights | `/insights*` | `insights.py` | partial | P2 | **Pass** without a provider: falls back to built-in answers in English and Nepali; 26th question in the window gets 429. Not tested with a real provider |
-| Audit trail | `/audit` | `main.py` | none | P0 | **Partial**: BUG-006 |
+| Warehouse books (a warehouse on every ledger line; each warehouse balances) | all posting routes, `/reports/*?warehouse=` | `accounting.py`, `reports.py`, migration `011` | good | P0 | **Pass** |
+| Receipts and payments settling in the invoice's warehouse | `/documents` (receipt, payment, allocations) | `accounting.py` (`settle_warehouse`, allocate) | good | P0 | **Pass** |
+| Moving stock between warehouses (`transfer`) | `/documents` kind `transfer` | `accounting.py` | partial | P0 | **Pass**, including over-quantity, same warehouse, another company, locked period, and concurrency on Postgres |
+| Moving money between warehouses (`cash_transfer`) | `/documents` kind `cash_transfer`, web "Move money between warehouses" | `accounting.py`, `transactions.tsx` | partial | P0 | **Pass**: zero, negative, same place, non-money accounts, another company and locked period are all refused |
+| Reversals in a two-warehouse company | `/documents/{id}/reverse` | `accounting.py` | partial | P0 | **Pass**: each reversal line goes back to the original line's warehouse |
+| Reports per warehouse (trial balance, P&L, balance sheet, summary, aging, margins, inventory) | `/reports/*` | `reports.py` | partial | P0 | **Pass**: each balances, the warehouses add up to the company, and periods add up |
+| Warehouse-scoped staff | every read and write route | `scope.py`, `main.py` | good | P0 | **Pass**: 14 test cases across 3 roles; no cross-warehouse read or write got through |
+| Company isolation for warehouses | `warehouse_id`, `destination_id`, `?warehouse=` | `accounting.owned`, `scope.py` | partial | P0 | **Pass** |
+| Roles | every route | `security.py`, `main.py` | good | P0 | **Pass** (round 1–2 sweeps still pass; new product routes checked) |
+| Migrations on deploy | Vercel build | `scripts/vercel-build.mjs`, `migrations/env.py` | none | P1 | **Reviewed, not run against Vercel.** Migrations run only when `VERCEL_ENV=production`, under a Postgres advisory lock. Migration 012 was upgraded, downgraded and upgraded again on a scratch database |
+| Company units | Settings → Units, `PUT /company/units` | `products.py`, `settings.tsx`, migration `012` | good (new) | P1 | **Partial**: BUG-014 |
+| Generated SKUs | `GET /products/next-sku`, blank SKU on save or import | `products.py`, `inventory.tsx` | good (new) | P1 | **Partial**: BUG-018. Concurrency is fine |
+| Category picker | product form, imports | `products.py` (`match_category`), `inventory.tsx` | good (new) | P1 | **Partial**: BUG-015, BUG-016 |
+| Product picker on invoice lines | `/new/sale` etc. | `quickadd.tsx` (`ProductPicker`) | partial | P1 | **Fail on slow connections**: BUG-013 |
+| Warehouses | `GET/POST /warehouses` | `main.py` | partial | P1 | **Partial**: BUG-017 |
+| Imports (products, opening balances) | `/imports/*` | `imports.py` | good | P1 | **Partial**: BUG-014, BUG-016, BUG-018 |
+| Exports (workbook) | `/exports/workbook` | `main.py`, `workbook.py` | good | P1 | **Pass**: Owner and Accountant only; a Viewer gets 403 |
+| AI insights per warehouse | `/insights` | `insights.py` | partial | P2 | **Pass** without a provider; not tested with a real one |
+| Everything else (sign-in, VAT, period lock, bank import, PDFs, jobs, forms) | see the round 1–2 report | | good | P0–P1 | **Not retested by hand.** Their round 1–2 tests still pass in the full suite (section 6) |
 
-## 3. Accounting invariants
+## 3. Accounting invariants (per warehouse)
 
-These were checked on real data, not by reading code. The `books` fixture in `tests/test_qa_audit.py` builds more than 50 postings (the test asserts at least 50) from 1 Oct to 8 Dec 2026: opening balances and stock, a purchase with its bill and two part-payments, over 30 sales (VAT-exclusive, VAT-inclusive, exempt, discounted, cash, bank and credit), more than a dozen receipts (part, full and one over-payment), four expenses, two returns, a wrong journal and its reversal, and a stock write-down.
+The dataset is the `shops` fixture in `tests/test_qa_audit_warehouses.py`: two warehouses, 58 posted records from 1 October to today. Every check runs for Kathmandu, for Pokhara, and for the company as a whole.
 
 | Invariant | Result | Test |
 |---|---|---|
-| Every journal: debits = credits, to the paisa | ✅ Pass | `test_every_journal_balances_to_the_paisa` |
-| Trial balance: total debits = total credits | ✅ Pass | `test_trial_balance_balances_and_matches_an_independent_recompute` |
-| Assets = liabilities + equity | ✅ Pass | `test_balance_sheet_balances` |
-| Net profit = change in retained earnings | ✅ Pass | `test_net_profit_equals_change_in_retained_earnings` |
-| Each account balance = sum of its lines (recomputed independently) | ✅ Pass | same as the trial balance test |
-| Invoice total = lines − discounts + VAT; rounding consistent; no paisa lost or created | ✅ Pass on posting | `test_invoice_totals_equal_lines_plus_vat_minus_discounts`. VAT is worked out once on the bill total, rounded half-up, then shared across lines. The *draft screen's* estimate is wrong (BUG-007), but what posts is right. |
-| Money stored as decimals, never floats | ✅ Pass (Postgres) | `test_money_is_decimal_exact` (3 × 33.33 + 13% VAT = 112.99; 0.1 + 0.2 = 0.30). The SQLite test database stores NUMERIC as floating point, so very large values lose precision there only. Production uses Postgres. |
-| Voiding creates a reversal, never a silent delete | ✅ Pass | There is no delete endpoint. Postgres triggers reject UPDATE/DELETE on posted documents, journals, ledger lines, stock movements, allocations and audit rows (`test_postgres.py`). Corrections are returns or linked reversal journals. |
-| Locked periods reject new entries | ✅ Pass | `test_locked_period_blocks_posting_and_imports`. The lock also cannot be moved backwards. |
-| Reports repeat, and periods add up (Oct + Nov = Oct–Nov) | ✅ Pass | `test_report_periods_add_up_and_repeat`, `test_cash_flow_rolls_forward` |
-| Output VAT in the ledger = VAT on sales − VAT on returns | ✅ Pass | `test_summary_self_checks_and_vat_ties_to_ledger` |
-| Receivables ledger = open invoices − unallocated receipts | ⚠️ Pass, with one exception | `test_receivables_ledger_ties_to_open_invoices` passes on normal data. A journal that reverses a receipt breaks the tie (BUG-009). |
-| Stock quantity = sum of movements = invoice quantities | ⚠️ Pass, with one exception | Holds for quantities up to 4 decimals. Pack sizes that produce more decimals differ slightly (BUG-010). |
+| Each warehouse's ledger lines: debits = credits, to the paisa | ✅ Pass | `test_each_warehouses_ledger_balances` |
+| Account 1900 "Between warehouses" nets to zero for the company | ✅ Pass | `test_between_warehouses_account_nets_to_zero_for_the_company` |
+| Trial balance per warehouse balances and matches an independent recompute from the ledger | ✅ Pass | `test_trial_balance_per_warehouse_balances_and_matches_ledger` |
+| Warehouse trial balances add up to the company's | ✅ Pass | `test_warehouse_trial_balances_add_up_to_the_company` |
+| Assets = liabilities + equity, per warehouse | ✅ Pass | `test_balance_sheet_per_warehouse_balances` |
+| Warehouse profits add up to the company's | ✅ Pass | `test_warehouse_profits_add_up_to_the_company` |
+| Stock value on the stock screen = account 1200, per warehouse | ✅ Pass | `test_stock_value_ties_to_inventory_ledger_in_each_warehouse`, `test_moved_money_and_stock_balance_in_both_warehouses` |
+| Receivables = open invoices − unallocated receipts, per warehouse | ✅ Pass | `test_receivables_tie_to_open_invoices_in_each_warehouse` |
+| Summary self-checks pass per warehouse | ✅ Pass | `test_summary_self_checks_pass_per_warehouse` |
+| A reversal posts in the original's warehouse, not a guessed one | ✅ Pass | `test_bounced_receipt_reversed_in_its_own_warehouse` |
+| Reports repeat, and periods add up (Oct + Nov + Dec = Oct–Dec), per warehouse | ✅ Pass | `test_periods_add_up_per_warehouse` |
+| A receipt sits in its invoice's warehouse | ✅ Pass | `test_receipt_lands_in_its_invoices_warehouse` |
+| Money as decimals; posted records immutable; locked periods; audit trail | ✅ Pass (not changed since round 2) | round 1–2 tests in `tests/test_qa_audit.py`, still green |
 | Multi-currency | N/A | rupees only |
-| Audit trail records who, what and when for every financial change | ⚠️ Partial | `test_every_posting_is_in_the_audit_trail` passes, but "who" is never shown (BUG-006) |
 
 ## 4. Confirmed bugs
 
-Ordered by severity. Every bug below was reproduced; the evidence line names the test or command.
+All six are Low. The product-setup bugs (BUG-013 to BUG-016, BUG-018) are on the unpushed `product-setup` branch, so they can be fixed before it merges.
 
-### BUG-001: VAT drafts can't be edited
-- **Severity:** High. A shopkeeper who saves a VAT invoice as a draft can never change it. Any edit is lost with an error, and the only way out is to abandon the draft and start again.
-- **Feature / tier:** VAT / P0
+### BUG-013: While the product list is still loading, the picker's first choice is to create a product that already exists
+- **Status: fixed after the audit.** The picker shows “Loading products…” and offers no Create row until the list has loaded (`web/quickadd.tsx`, `loading` prop, passed from `web/transactions.tsx`). The browser test now guards it without the `test.fail` mark.
+- **Severity:** Low. On a slow connection, someone who types and presses Enter opens the "New product" form instead of picking the existing product. If they then save it, the company has two products and the stock is split between them.
+- **Feature / Tier:** product picker on invoice lines, P1.
 - **Steps to reproduce:**
-  1. Settings → mark the company as VAT registered.
-  2. New sale → add a product, price 1000, tick **Add 13% VAT** → **Save draft**.
-  3. Click **Edit draft**, change the price to 1200 → **Save changes**.
-- **Expected:** the draft saves with total Rs. 1,356.00.
-- **Actual:** the alert "Tax draft editing is disabled pending verification" appears and nothing is saved.
-- **Evidence:**
-  - `tests/test_qa_audit.py::test_bug_001_vat_draft_can_be_edited`: PATCH returns 403.
-  - `e2e/qa-audit.spec.ts`: the browser run shows the alert text in the page snapshot.
-- **Root cause:** [api/main.py:532](api/main.py#L532) still blocks any line with a `tax_rate`. That rule predates internal VAT. The VAT work moved create and post to `check_vat()` but missed this third path. **This bug comes from the VAT work on this branch.**
-- **Suggested fix:** replace the check with `a.check_vat(db.get(m.Tenant, user.tenant_id), value, settings.tax_billing_enabled)`, the same rule used on create and post.
+  1. Sign in as the demo owner. The company has "Basmati rice · 25 kg bag".
+  2. Slow the connection so that `GET /api/v1/products` takes 4 seconds.
+  3. Open New sale and type "Basmati" in Product 1.
+- **Expected:** while the list loads, the picker shows that it is loading, or offers nothing.
+- **Actual:** the only choice is "Create “Basmati”", highlighted, so Enter takes it. After the list arrives, the real product comes first.
+- **Evidence:** `e2e/qa-audit-round3.spec.ts`, test BUG-013 (marked `test.fail`). Without the mark it fails with `Received string: "Create “Basmati”"`. A logging run showed the options early as `["Create “Basmati”"]` and later as `["Basmati rice · 25 kg bag …", "Create “Basmati”"]`. The baseline failure of `e2e/warehouses.spec.ts:154` was the same race; that test clicks the first match.
+- **Root cause:** `web/quickadd.tsx:150`. `createRow` is computed against `products`, which is empty until the query resolves, so nothing counts as an existing match.
+- **Suggested fix:** pass the products query's loading state to `ProductPicker`. While it is loading, show "Loading products…" and offer no Create row.
 
-### BUG-003: The overview and customer statements get slow as open invoices grow
-- **Severity:** High. These are the screens a shop opens many times a day.
-- **Feature / tier:** Dashboard and statements / P1 (performance)
-- **Steps to reproduce:** create one customer with N unpaid invoices, then time `GET /reports/summary` and `GET /contacts/{id}/statement`.
-- **Expected:** roughly the same time whatever N is.
-- **Actual** (local machine, timing script in section 6):
-
-  | Open invoices | SQLite summary | SQLite statement | Postgres summary | Postgres statement |
-  |---|---|---|---|---|
-  | 100 | 135 ms | 233 ms | 606 ms | 1,102 ms |
-  | 500 | 678 ms | 1,205 ms | 2,059 ms | 5,532 ms |
-  | 1,500 | 4,665 ms | 9,842 ms | 6,188 ms | 14,354 ms |
-
-  On Postgres, the production database, a customer statement takes over 5 seconds at 500 open invoices. The summary's query count goes from 22 at 5 invoices to 92 at 40.
-- **Evidence:** `test_report_query_count_does_not_grow_with_invoices` (xfail), plus the timings above.
-- **Root cause:**
-  - [reports.py:55-67](api/reports.py#L55-L67): `aging()` calls `outstanding()` once per invoice, and each call runs 2–3 queries. It also calls `db.get(Contact)` per row.
-  - [main.py:427-435](api/main.py#L427-L435): the statement runs one allocation query per receipt, loads **every ledger line of the whole company** and filters it in Python, serializes every document (which runs `outstanding()` again), then runs a full `aging()`.
-- **Suggested fix:** compute allocated and returned totals for all invoices in two grouped queries, keyed by document id. Filter the statement's ledger query by `contact_id` in SQL.
-
-### BUG-002: No way to refund a customer after a paid sale is returned
-- **Severity:** Medium. The books stay correct, but the shop can't record the refund it actually gave.
-- **Feature / tier:** Refunds and credit notes / P0
+### BUG-014: A unit removed in Settings after an import preview is still imported
+- **Status: fixed after the audit.** Import commit re-checks every row's units against the current list and refuses with the row number and unit (`api/imports.py`, `check_products_still_fit`). The test is no longer xfail.
+- **Severity:** Low. The imported product carries a unit that is no longer on the list, so saving that product later fails until the unit is added back.
+- **Feature / Tier:** company units and imports, P1.
 - **Steps to reproduce:**
-  1. Credit sale of Rs. 1,500.
-  2. Receipt of Rs. 1,500 allocated to it.
-  3. Sales return of the full quantity.
-  4. Try to record the cash refund.
-- **Expected:** a refund document that pays the customer back and clears their balance.
-- **Actual:** the customer's balance is −Rs. 1,500 (the shop owes them). The only money-out document is `payment`, and it is refused for a customer: "Select a contact of the correct type for this transaction." The same gap exists for supplier refunds after a paid bill is returned. Only an Accountant can work around it, with a manual journal in Advanced mode. The credit balance also doesn't appear in Collections or aging, which list only invoices with something owing.
-- **Evidence:** `test_bug_002_customer_refund_after_paid_return` (xfail).
-- **Root cause:** [accounting.py:96-99](api/accounting.py#L96-L99): `payment` is supplier-only and `receipt` is customer-only.
-- **Suggested fix:** add a "Refund to customer" action on a returned sale: Dr 1100 (customer), Cr cash/bank. Add the mirror for suppliers.
+  1. Add "quintal" to Units.
+  2. Preview a products CSV with `Cement,quintal`. The preview is valid.
+  3. Remove "quintal" from Units. This is allowed, because no saved product uses it yet.
+  4. Commit the import.
+- **Expected:** the commit is refused (409/422), or the row is checked against the current units.
+- **Actual:** 200. The product is saved with unit `quintal`, while the units are `['piece', 'kg', 'sq ft', 'sq m']`.
+- **Evidence:** `tests/test_qa_audit_warehouses.py::test_unit_removed_after_preview_is_not_imported` (xfail strict). Without the mark it fails with `(200, ['quintal'], ['piece', 'kg', 'sq ft', 'sq m'])`.
+- **Root cause:** `api/imports.py` commit re-checks only the row schema, not `products.apply_units`. `products.check_removals` looks only at saved products, not pending import batches.
+- **Suggested fix:** run the products rows through `prepare` again at commit, under the tenant lock, and refuse the batch if a unit is gone.
 
-### BUG-007: The draft's "Estimated total" leaves out VAT
-- **Severity:** Medium. The shopkeeper quotes the wrong amount to the customer while the bill is still a draft. What posts is correct.
-- **Feature / tier:** VAT / P0
+### BUG-015: A category's capitals can't be corrected when one product uses it
+- **Status: fixed after the audit.** `match_category` leaves the product being edited out of the match (`api/products.py`, `product_id`). The test is no longer xfail.
+- **Severity:** Low. A typo like "tiles" can't be changed to "Tiles" from the product form.
+- **Feature / Tier:** category picker, P1.
 - **Steps to reproduce:**
-  1. Settings → mark the company as VAT registered.
-  2. New sale → one line, price 1000, tick **Add 13% VAT** → **Save draft**.
-  3. Look at the draft page.
-- **Expected:** "Estimated total Rs. 1,130.00", the amount it posts at.
-- **Actual:** "Estimated total Rs. 1,000.00". After posting, the document shows Rs. 1,130.00.
-- **Evidence:** `e2e/qa-audit-ui.spec.ts`, test "BUG-007: a VAT draft shows the total it will post at" (marked `test.fail`).
-- **Root cause:** `draftTotal()` at [web/transactions.tsx:146](web/transactions.tsx#L146) sums quantity × price − discount and ignores `tax_rate` and `prices_include_vat`. **This bug comes from the VAT work on this branch.**
-- **Suggested fix:** compute the draft total with the same helper the new-sale form uses (`web/vat.ts`), so the form, the draft page and the posted bill agree.
+  1. Add a product with category "tiles". It is the only product in that category.
+  2. Edit it and set the category to "Tiles".
+- **Expected:** the category becomes "Tiles".
+- **Actual:** saved with 200, but the category is still "tiles".
+- **Evidence:** `test_category_spelling_can_be_corrected` (xfail strict). Without the mark: `['tiles'] == ['Tiles']` fails.
+- **Root cause:** `api/products.py`, `match_category`. A case-insensitive match against existing categories finds the product's own old spelling and replaces the new one with it.
+- **Suggested fix:** leave the product being edited out of the match. If it is the only product using that spelling, accept the new capitals.
 
-### BUG-008: Screen readers read money amounts as blank
-- **Severity:** Medium. Amounts are the main content of almost every screen. A blind shopkeeper using NVDA or VoiceOver hears nothing where the balance is.
-- **Feature / tier:** Accessibility / P1
-- **Steps to reproduce:** sign in → Overview → inspect the hero figure's accessibility tree (or run axe).
-- **Expected:** the node reads "Rs. 12,345.00" (or similar).
-- **Actual:** Playwright's `ariaSnapshot()` of `.hero-figure` returns `""`. axe reports `aria-prohibited-attr` (serious) on Overview, Contacts and Inventory.
-- **Evidence:** `e2e/qa-audit-ui.spec.ts`, test "BUG-008: screen readers can read money amounts" (marked `test.fail`); the axe scan in the same file lists the rule.
-- **Root cause:** [web/charts.tsx:8](web/charts.tsx#L8): the `.money` span puts `aria-label` on a plain `<span>` with no role, which ARIA forbids and browsers ignore, and marks the visible text `aria-hidden`. Both routes to the text are closed.
-- **Suggested fix:** drop `aria-hidden` from the inner span and drop the `aria-label` (the visible text already reads correctly), or add `role="img"` if the split paisa display must stay hidden.
+### BUG-016: Two spellings of a new category in one CSV become two categories
+- **Status: fixed after the audit.** The preview keeps the first spelling of each new category in the file and uses it for later rows (`api/imports.py`). The test is no longer xfail.
+- **Severity:** Low. This is the duplication the category picker was meant to stop.
+- **Feature / Tier:** imports and category picker, P1.
+- **Steps to reproduce:** import a products CSV with `White tile,Tiles` and `Grey tile,tiles`, where neither category exists yet.
+- **Expected:** one category, "Tiles".
+- **Actual:** two categories, `{'Tiles', 'tiles'}`.
+- **Evidence:** `test_one_import_with_two_spellings_of_a_new_category_makes_one` (xfail strict).
+- **Root cause:** `api/imports.py` products preview calls `match_category` against saved products only, so rows earlier in the same file don't count.
+- **Suggested fix:** keep a map of lower-case category to first spelling while previewing, and use it before the database match.
 
-### BUG-009: A receipt reversed by a journal still marks the invoice paid
-- **Severity:** Medium. Advanced mode only, but it hides money owed: the customer disappears from Collections.
-- **Feature / tier:** Payments and allocations / P0
+### BUG-017: Two warehouses can have the same name
+- **Status: fixed after the audit.** Adding a warehouse whose name matches an existing one apart from capitals or spacing is refused with 409: “A warehouse called “Pokhara warehouse” already exists. Use a different name.” The check runs under the company lock (`api/main.py`, `add_warehouse`), and `test_warehouse_name_rules` now asserts it.
+- **Severity:** Low. Every warehouse picker then shows two identical-looking choices, and money or stock can go to the wrong one.
+- **Feature / Tier:** warehouses, P1.
+- **Steps to reproduce:** `POST /api/v1/warehouses` with `"Pokhara warehouse"`, then again with `"pokhara warehouse "`.
+- **Expected:** the second is refused ("A warehouse with this name already exists").
+- **Actual:** 201. The list is now `['Main warehouse', 'Pokhara warehouse', 'pokhara warehouse']`.
+- **Evidence:** `test_warehouse_name_rules` (prints the list). Blank names are correctly refused with 422.
+- **Root cause:** `api/main.py:555` `add_warehouse` has no uniqueness check, and the table has no unique constraint on (tenant, lower(name)).
+- **Suggested fix:** check case-insensitively before inserting, and add a unique index in a migration (after checking existing data for duplicates).
+
+### BUG-018: An import whose generated SKU was taken after the preview fails with a vague error
+- **Status: fixed after the audit.** Import commit checks each SKU before saving and refuses with 409: “Row 2: SKU TIL-0001 was taken after the preview. Upload the file again to get new codes.” The test now asserts that message.
+- **Severity:** Low. Nothing goes wrong in the books (the whole batch is refused), but the message doesn't say what to do.
+- **Feature / Tier:** generated SKUs and imports, P1.
 - **Steps to reproduce:**
-  1. Sale of Rs. 1,000 to a customer.
-  2. Receipt of Rs. 1,000 allocated to it.
-  3. The cheque bounces. An accountant posts a journal: Dr 1100 (that customer) 1,000, Cr 1000 cash 1,000.
-  4. Open the customer statement, the invoice and Collections.
-- **Expected:** all three say the customer owes Rs. 1,000.
-- **Actual:** the statement says the customer owes 1000.00; the invoice shows 0.00 outstanding; Collections has 0 rows.
-- **Evidence:** `test_receipt_reversed_by_journal_still_counts_as_payment` (xfail), output: `ledger says customer owes 1000.00; invoice outstanding 0.00; collections rows 0`.
-- **Root cause:** `outstanding()` subtracts allocation rows, and allocations are separate records that a journal can't undo. There is no "reverse receipt" action that also releases its allocations.
-- **Suggested fix:** add a "Reverse receipt" (bounced cheque) action that posts the reversal and releases the allocations together. Optionally warn when a journal touches account 1100 for a contact with allocated receipts.
+  1. Preview a CSV with `White tile,Tiles`. The preview shows SKU `TIL-0001`.
+  2. Add a product "Grey tile" in Tiles from the product form. It takes `TIL-0001`.
+  3. Commit the import.
+- **Expected:** a message naming the row and the SKU, or a new SKU generated at commit.
+- **Actual:** 409 `"A conflicting record already exists. Refresh and check for duplicates."` The preview had said the file was fine.
+- **Evidence:** `test_conflict_message_when_generated_sku_is_taken_at_commit` (prints the response). `test_import_whose_generated_sku_is_taken_before_commit_fails_cleanly` confirms nothing was imported.
+- **Root cause:** the commit inserts the SKUs from the preview. The unique index catches the clash, and the generic `IntegrityError` handler answers.
+- **Suggested fix:** at commit, generate SKUs again for rows that had a blank SKU. For SKUs typed in the file, name the row in the error.
 
-### BUG-005: Negative amounts in CSV exports become text
-- **Severity:** Medium. Exported numbers no longer match the screen as numbers. A month with a loss, or any credit balance, breaks spreadsheet totals.
-- **Feature / tier:** Exports / P1
-- **Steps to reproduce:** post an Rs. 750 expense and no sales → Reports → Profit and loss → **Export CSV**.
-- **Expected:** `Net profit,-750.00`
-- **Actual:** `Net profit,'-750.00`. Excel reads it as text.
-- **Evidence:** `test_bug_005_negative_amounts_export_as_numbers` (xfail). Also seen in the full dataset as `'-15396468.11`.
-- **Root cause:** [main.py:678](api/main.py#L678): the formula-injection guard prefixes `'` to anything that starts with `-` or `+`, including plain numbers.
-- **Suggested fix:** skip the prefix when the value parses as a number (`Decimal(v)` succeeds). Keep it for text.
+## 5. Suspected issues and observations (not bugs, or not reproduced)
 
-### BUG-004: Extreme amounts cause a server error instead of a message
-- **Severity:** Low. It needs absurd numbers. The posting rolls back cleanly and nothing is damaged.
-- **Feature / tier:** Invoices / P0 validation
-- **Steps to reproduce:** a sale line with quantity 999,999,999 and price Rs. 99,999,999,999. Each value is individually allowed. Then post it.
-- **Expected:** a 422 message, for example "Amount too large".
-- **Actual (Postgres):** HTTP 500, `NumericValueOutOfRange: numeric field overflow` while writing `documents.total`.
-- **Evidence:** `test_largest_allowed_line_posts_or_fails_cleanly`, an expected failure on Postgres. It passes on SQLite, which has no precision limit.
-- **Root cause:** [schemas.py:6-7](api/schemas.py#L6-L7) caps quantity and price separately. Their product can exceed `NUMERIC(20,2)`.
-- **Suggested fix:** cap the line value and document total, for example at ≤ 10¹⁵, in `post_document`.
-
-### BUG-006: The audit log never says who made a change
-- **Severity:** Low. The data is stored but can't be seen.
-- **Feature / tier:** Audit trail / P0
-- **Steps to reproduce:** create a contact, then `GET /api/v1/audit`.
-- **Expected:** each entry names the user, with a timestamp that carries its time zone.
-- **Actual:** `{'id': …, 'action': 'contact.created', 'record_id': …, 'details': {}, 'created_at': '2026-12-08T09:41:26.136524'}`. There is no user, and the timestamp has no time zone.
-- **Root cause:** [main.py:795](api/main.py#L795): the response omits the stored `user_id`.
-- **Suggested fix:** return the user's id and name, and an ISO timestamp with its offset.
-
-### BUG-010: Pack quantities beyond 4 decimals differ between invoice and stock
-- **Severity:** Low. Needs unusual pack sizes (for example 0.125 kg sachets sold by the eighth). Differences are in the fifth decimal place.
-- **Feature / tier:** Stock / P1
-- **Steps to reproduce:** product with pack size 0.125 kg, opening stock 1 kg; sell 0.125 packs.
-- **Expected:** invoice quantity 0.015625 kg and stock 0.984375 kg, or both rounded the same way.
-- **Actual:** the invoice keeps `0.0156250`; stock shows `0.9844`. 1 − invoice ≠ stock.
-- **Evidence:** `test_pack_quantities_beyond_four_decimals_keep_stock_consistent` (xfail).
-- **Root cause:** quantity × pack size is stored unrounded on the document payload, while stock columns are `NUMERIC(…,4)`.
-- **Suggested fix:** round the converted base quantity to 4 decimals before it is written to the invoice, or refuse conversions that need more.
-
-### BUG-011: The backup filename uses the UTC date
-- **Severity:** Low. Confusing, not harmful: a backup taken just after midnight in Nepal is named for the previous day.
-- **Feature / tier:** Backup / P1
-- **Steps to reproduce:** set the computer clock to 00:30 Nepal time on 9 December 2026 → Settings → Backup → **Download**.
-- **Expected:** `Hisaab backup 2026-12-09.xlsx`
-- **Actual:** `Hisaab backup 2026-12-08.xlsx`. Between 00:00 and 05:45 Nepal time every backup is named for yesterday.
-- **Evidence:** reproduced with a one-off Playwright script (not kept in the repo) that set the browser clock to `2026-12-08T18:45:00Z` (= 00:30 NPT on 9 Dec) with `page.clock.install`; the downloaded file name was as above.
-- **Root cause:** [web/backup.tsx:196](web/backup.tsx#L196) builds the name from `new Date().toISOString().slice(0, 10)`, which is UTC.
-- **Suggested fix:** use the server's Nepal date (the same "today" the forms already use), or format the local date.
-
-### BUG-012: The dev-server origin is allowed on every deployment
-- **Severity:** Low. The session cookie is `SameSite=Strict`, which blocks the obvious attack, but a production server shouldn't trust a localhost origin.
-- **Feature / tier:** Security / P1
-- **Steps to reproduce:** `POST /api/v1/contacts` with a valid session and the header `Origin: http://localhost:5188`, then again with `Origin: https://evil.test`.
-- **Expected:** both refused (403) outside development.
-- **Actual:** 201 for the localhost origin, 403 for the other.
-- **Evidence:** `test_dev_origin_is_accepted_for_writes` (records current behaviour, so it passes).
-- **Root cause:** [main.py:66](api/main.py#L66) always adds `http://localhost:5188` and `http://127.0.0.1:5188` to the allowed origins.
-- **Suggested fix:** add them only when the app runs in development mode.
-
-## 5. Suspected issues (not reproduced)
-
-- **Nothing open from round 1.** The round-1 suspicions were all tested in round 2. The reversed-receipt, pack-decimal and dev-origin issues were confirmed (BUG-009, BUG-010, BUG-012). The hidden customer credit balance was folded into BUG-002.
-- **axe colour-contrast on the donut chart centre:** **not a bug.** axe flags the centre figure because it computes against the coloured ring behind it. The centre is drawn on a white disc, as the screenshots show, and the text is the normal dark ink used on white elsewhere. The scan filters this result out, with a comment saying why.
+- **Mistaken moves between warehouses can't be reversed.** `transfer` and `cash_transfer` can't be reversed (`accounting.py:604` allows only journals, receipts and payments). The only fix is a move the other way. This looks deliberate, but the UI should say so.
+- **Moving money can make a warehouse's cash negative.** `cash_transfer` doesn't check the from-account's balance in that warehouse. Expenses don't either, so this is consistent with the rest of the app. It's still worth deciding whether a negative cash drawer should warn.
+- **Browser test `e2e/warehouses.spec.ts:154` is flaky.** It failed once in the baseline and passed 5 of 5 on repeat. The cause is BUG-013. Until that is fixed, the test should wait for the real option before clicking.
+- **The units browser test leaves "quintal" in the demo company.** `e2e/workflows.spec.ts:282` adds the unit and never removes it. This is only dev data (the local Himalaya Trading demo company), but it piles up.
+- **Migrations on deploy were reviewed, not run on Vercel.** The audit rules rule out a production deploy. The script only migrates when `VERCEL_ENV=production`.
 
 ## 6. Coverage gaps and new tests
 
-**New files:**
-- `tests/test_qa_audit.py`: 57 tests (counting each parameter case).
-  - The realistic dataset and every invariant above.
-  - Money precision and 10 bad-input cases.
-  - Leap day and the fiscal-year boundary: the first expense of FY 2083/84 is `EXP-2083/84-00001`.
-  - Future dates, period locks, double-submit, edits to posted records, and mass assignment through PATCH.
-  - Isolation between companies, the role sweeps, SQL injection strings, markup in PDFs, and the CSV formula guard.
-  - Duplicate e-mail, logout, export consistency, the query-count check, and two Postgres-only concurrency tests.
-  - Round 2: receipt reversed by journal, dev origin, pack decimals, bank reconciliation rules, insights without a provider.
-  - Bug tests are marked `xfail(strict=True)`. They will fail the run once a bug is fixed, as a reminder to remove the marker.
-- `e2e/qa-audit.spec.ts`: BUG-001 in the browser, marked `test.fail`.
-- `e2e/qa-audit-ui.spec.ts`: 9 browser tests.
-  - BUG-007 and BUG-008 (marked `test.fail`).
-  - Server rejection keeps the form, client validation of price and discount, empty discount saves as 0.
-  - A draft survives an expired session, offline banner with input kept.
-  - Keyboard-only sign-in.
-  - axe scan of 11 screens, failing on any serious or critical issue other than BUG-008 and the donut false positive.
-  - The axe test needs `@axe-core/playwright`, which was **not** added to `package.json`. It was installed in a scratch folder and passed in by path: `AXE_PATH=file:///…/node_modules/@axe-core/playwright/dist/index.mjs`. Without `AXE_PATH` the scan is skipped. To keep it, add the package as a dev dependency.
-- Timing script (not in the repo): `C:\Users\Neev\AppData\Local\Temp\claude\s\944371037674\scratchpad\qa\perf.py`. It takes a database URL, so it ran against both SQLite and the local Postgres.
+**New files (test code only):**
+- `tests/test_qa_audit_warehouses.py`: 59 tests, counting each parameter case.
+  - The two-warehouse dataset and the 13 per-warehouse invariant checks above.
+  - Money rules: an advance or receipt crossing warehouses, five kinds of bad money moves, money without a warehouse, another company's warehouse.
+  - Warehouse-scoped staff across Sales, Warehouse and Viewer: lists, money views, reports, insights, opening records, writing, reversing, moving stock, reassigning themselves.
+  - Moving edges: over-quantity, same warehouse, another company, locked period, and stock/money balance after moves.
+  - Warehouse names.
+  - Two Postgres-only concurrency tests: blank SKUs at once, and two transfers draining one stock.
+  - Product setup: SKU taken before commit, unit removed after preview, SKU and category input edges, the 60-unit cap, roles, category capitals, in-file spellings.
+  - Bug tests are marked `xfail(strict=True)` and will fail the run once fixed, as a reminder to remove the mark.
+- `e2e/qa-audit-round3.spec.ts`: BUG-013, marked `test.fail`.
 
-**Still not tested, and why:**
-- **AI insights with a real provider:** needs an outside API key; the audit rules forbid using production keys.
-- **Load beyond 1,500 invoices, and concurrent users under load:** BUG-003 already shows the trend; a load test would only add bigger numbers.
-- **Screen reader by hand (NVDA/VoiceOver):** checked with axe and accessibility snapshots only.
-- **Mobile browsers on real devices:** browser tests ran in desktop Chromium.
-- **Time zones:** posting dates come from the Nepal calendar on the server, and nothing in the books records a time of day. The only client-side date found was the backup filename (BUG-011).
+**Not tested, and why:**
+- **The deploy pipeline on Vercel:** it needs a production deploy.
+- **AI insights with a real provider:** needs an outside API key.
+- **Screen readers, real mobile devices, an axe scan of the new Units and category screens:** I took screenshots at 360/768/1440 px during the product-setup work, but ran no automated accessibility scan.
+- **Load with many warehouses** (three or more, thousands of postings): the round-2 query-count test still passes, but no new load test was run.
 
-**Final test runs (after round 2):**
+**Final test runs (10 December, after all new tests were added):**
 
-| Suite | Result |
-|---|---|
-| pytest, SQLite | 173 passed, 8 skipped (Postgres-only), 6 xfailed (bugs), 1 xpassed (BUG-004 only fails on Postgres) |
-| pytest, Postgres | 181 passed, 7 xfailed (bugs). The teardown traceback (`AdminShutdown`) is the fixture force-dropping its throwaway database, not a test failure. |
-| Playwright, full run | 42 passed, 1 failed: the axe scan hit Playwright's 30-second default timeout while other tests ran alongside. Its timeout was raised to 120 s. |
-| Playwright, `e2e/qa-audit-ui.spec.ts` rerun after that change | 9 passed (1.6 min). BUG-007 and BUG-008 count as passed because they are expected to fail. |
-
-The demo company was set back to "not VAT registered" after the browser tests (checked: `vat_registered: False`).
-
-## 7. Top 5 recommended fixes
-
-1. **BUG-001 and BUG-007:** fix both before the VAT branch merges. Use `check_vat()` in draft PATCH, and compute the draft total with the VAT helper. Both are small, and together they make VAT drafts usable and correct.
-2. **BUG-003:** batch the `outstanding()` work in aging and the statement, and filter the statement's ledger query by contact in SQL. On Postgres a statement already takes 5.5 s at 500 open invoices.
-3. **BUG-008:** make money amounts readable to screen readers. It's a one-component change in `charts.tsx` and affects every screen.
-4. **BUG-009 and BUG-002:** add "Reverse receipt" and "Refund to customer/supplier" actions, so the common real-world corrections don't need manual journals.
-5. **BUG-005:** keep negative numbers numeric in CSV exports.
-
-The Low bugs (BUG-004, 006, 010, 011, 012) are each a few lines and can go in one clean-up pass.
-
-## 8. Fixes applied (after the audit)
-
-All 12 bugs are fixed. Each bug test above was failing before its fix and passes now; the expected-failure markers were removed, so the tests now guard against the bugs coming back.
-
-| Bug | Fix | Proved by |
+| Suite | Before audit | Final |
 |---|---|---|
-| BUG-001 | Draft edits use `check_vat()`, the same rule as create and post. | `test_bug_001_vat_draft_can_be_edited`, `e2e/qa-audit.spec.ts` |
-| BUG-002 | Receipts and payments take a `refund` flag. A refund pays a customer back (Dr receivables, Cr cash/bank) or takes money back from a supplier (Dr cash/bank, Cr payables). It is capped at what is owed, Owner/Accountant only, and never set against an invoice. New buttons on returns: **Refund customer** / **Record supplier refund**. | `test_bug_002_…`, `test_supplier_refund_after_paid_bill_is_returned`, `test_refund_rules`, browser test "BUG-002" |
-| BUG-003 | Amounts owed are worked out for all documents in two grouped queries (`outstanding_many`). Aging, the statement and document lists use it. The statement reads only that contact's ledger lines. | Summary queries: 14 at 5 open invoices, 14 at 40 (were 22 and 92) |
-| BUG-004 | A bill whose value (with VAT) reaches Rs. 10¹⁵ is refused with "This bill is too large to record". | `test_largest_allowed_line_posts_or_fails_cleanly` (now expects 422 on both databases) |
-| BUG-005 | The CSV guard leaves anything that parses as a number alone; text starting with `= + - @` is still prefixed. | `test_bug_005_…` |
-| BUG-006 | `/audit` returns `user_id`, `user_name` and a UTC timestamp with its offset. The audit screen has a **Who** column. | `test_bug_006_audit_log_names_the_user_with_a_zoned_time` |
-| BUG-007 | The draft's estimated total uses the shared VAT helper. | browser test "BUG-007" |
-| BUG-008 | `.money` no longer hides its text or carries a forbidden `aria-label`; screen readers read the visible amount. | browser test "BUG-008"; axe no longer reports `aria-prohibited-attr` |
-| BUG-009 | A posted receipt or payment can be reversed: **Reverse payment** on its page, or `POST /documents/{id}/reverse`, or a journal linked to it that mirrors it exactly. Allocations of a reversed payment stop counting, so the invoice is due again and shows in Collections. Nothing is deleted. Allocation rows stay immutable. An unlinked manual journal still can't know which invoice it belongs to; the linked reversal is the supported path. | `test_bug_009_…`, `test_reversal_journal_entered_by_hand_also_reopens_the_invoice`, browser test "BUG-009" |
-| BUG-010 | Quantity × pack size is rounded to 4 decimals (the stock precision) before it is stored; a conversion that rounds to 0 is refused. | `test_pack_quantities_beyond_four_decimals_keep_stock_consistent` |
-| BUG-011 | The backup filename uses the Nepal date (`Asia/Kathmandu`), whatever the computer's zone. | browser test "BUG-011" (clock set to 00:30 NPT on 9 Dec → `Hisaab backup 2026-12-09.xlsx`) |
-| BUG-012 | The dev-server origins are trusted only when `APP_URL` is a localhost address. | `test_bug_012_dev_origin_only_for_a_local_install` |
+| pytest, SQLite | 271 passed, 8 skipped | 325 passed, 10 skipped (Postgres-only), 3 xfailed (BUG-014, BUG-015, BUG-016) |
+| pytest, PostgreSQL (throwaway database) | 278 passed, 1 skipped | 334 passed, 1 skipped, 3 xfailed (same three bugs) |
+| Playwright, full run | 62 passed, 1 skipped, 1 failed (flaky, see BUG-013) | 64 passed, 1 skipped. BUG-013's test counts as passed because it is marked as expected to fail |
 
-API changes: `DocumentIn.refund`, `DocumentOut.reversed_by`, `POST /api/v1/documents/{id}/reverse`, and `user_id`/`user_name` on audit rows. `openapi.json` and `web/generated/api.ts` were regenerated.
+**After the fixes (10 Dec 2026), BUG-017 included, run one suite at a time:** pytest SQLite 328 passed, 10 skipped; pytest PostgreSQL 337 passed, 1 skipped; Playwright 64 passed, 1 skipped; production build clean. Nothing is marked as expected to fail any more. A first browser run made at the same time as both Python suites had 2 timing failures (`roles.spec.ts:6` Viewer, `workflows.spec.ts:66`), in screens these fixes don't touch. Both passed when rerun alone, and so did the full run above.
 
-**Test runs after the fixes:**
+The one skipped Postgres test and the one skipped browser test skip themselves by their own conditions; this audit didn't add them.
 
-| Suite | Result |
-|---|---|
-| pytest, SQLite | 184 passed, 8 skipped (Postgres-only), 0 expected failures |
-| pytest, Postgres | 192 passed, 0 expected failures (the teardown `AdminShutdown` traceback is the fixture dropping its database) |
-| Playwright, full run with axe | 45 passed (4.0 min); BUG-011 test added after, 1 passed |
-| TypeScript (`tsc -b`) | clean |
+## 7. Top 5 recommended fixes, in order
 
-The axe scan still reports color-contrast inside the donut centre on Overview and Inventory. This is the known false positive described in section 5. Screenshots of the new refund form and the receipt page at 360, 768 and 1440 px are in `shots/fixes/`.
+1. **BUG-013:** show "Loading products…" in the product picker. It is the only finding that can split stock between duplicate products, and it also fixes a flaky browser test.
+2. **BUG-014 and BUG-018 together:** run product rows through `prepare` again at import commit, under the tenant lock. That checks units against the current list and generates SKUs afresh.
+3. **BUG-017:** stop duplicate warehouse names (a check plus a unique index). Warehouse pickers now decide where money and stock go.
+4. **BUG-016:** merge spellings of a new category within one import file.
+5. **BUG-015:** let a product's own category be re-capitalised.
+
+All five are small. 1, 2, 4 and 5 sit on the unpushed `product-setup` branch and can be fixed before it merges.

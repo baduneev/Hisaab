@@ -535,7 +535,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     def update_product(product_id: str, data: s.ProductIn, db: DB, user: USER):
         require(user, FINANCE | {"Warehouse"})
         row = a.owned(db, m.Product, product_id, user.tenant_id)
-        pr.prepare(db, a.tenant_lock(db, user.tenant_id), data)
+        pr.prepare(db, a.tenant_lock(db, user.tenant_id), data, product_id=row.id)
         if row.track_stock and not data.track_stock:
             held = db.scalar(select(func.coalesce(func.sum(m.Stock.quantity), 0)).where(m.Stock.tenant_id == user.tenant_id, m.Stock.product_id == row.id))
             if held and Decimal(held) != 0:
@@ -555,6 +555,12 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
     @app.post("/api/v1/warehouses", status_code=201)
     def add_warehouse(data: s.WarehouseIn, db: DB, user: USER):
         require(user, FINANCE)
+        a.tenant_lock(db, user.tenant_id)
+        data.name = " ".join(data.name.split())
+        key = data.name.lower()
+        for existing in db.scalars(select(m.Warehouse.name).where(m.Warehouse.tenant_id == user.tenant_id)):
+            if " ".join(existing.split()).lower() == key:
+                raise HTTPException(409, f"A warehouse called “{existing}” already exists. Use a different name.")
         row = m.Warehouse(tenant_id=user.tenant_id, **data.model_dump())
         db.add(row)
         db.flush()

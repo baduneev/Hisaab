@@ -76,17 +76,20 @@ def next_sku(db, tenant_id, category, taken=frozenset()):
         number += 1
 
 
-def match_category(db, tenant_id, category):
-    """The existing spelling of a category typed with different case or spacing; otherwise the trimmed text."""
+def match_category(db, tenant_id, category, product_id=None):
+    """The existing spelling of a category typed with different case or spacing; otherwise the trimmed text.
+    The product being edited doesn't count, so its own category's spelling can be corrected."""
     typed = " ".join((category or "").split()) or "General"
-    existing = db.scalar(select(m.Product.category).where(m.Product.tenant_id == tenant_id, func.lower(m.Product.category) == typed.lower()).limit(1))
-    return existing or typed
+    query = select(m.Product.category).where(m.Product.tenant_id == tenant_id, func.lower(m.Product.category) == typed.lower())
+    if product_id:
+        query = query.where(m.Product.id != product_id)
+    return db.scalar(query.limit(1)) or typed
 
 
-def prepare(db, tenant, data, taken=frozenset()):
+def prepare(db, tenant, data, taken=frozenset(), product_id=None):
     """Everything a product needs before it is saved or previewed. Call with the tenant locked when the SKU may be generated."""
     apply_units(tenant, data)
-    data.category = match_category(db, tenant.id, data.category)
+    data.category = match_category(db, tenant.id, data.category, product_id)
     data.sku = data.sku.strip()
     if not data.sku:
         data.sku = next_sku(db, tenant.id, data.category, taken)
