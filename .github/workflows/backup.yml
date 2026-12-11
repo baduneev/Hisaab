@@ -1,0 +1,86 @@
+# Nightly encrypted backup of the live database, followed by a restore drill.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   PRODUCTION_DATABASE_URL  Supabase's "Session pooler" connection string (port 5432). The
+#                            transaction pooler (port 6543) cannot hold the snapshot a consistent
+#                            dump needs, and the direct connection is IPv6-only, which GitHub's
+#                            runners cannot reach.
+#   BACKUP_ENCRYPTION_KEY    A Fernet key kept ONLY in GitHub and a password manager. Without it
+#                            the backups cannot be opened. Generate one with:
+#                            python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# Without both secrets the job says so and stops without failing.
+#
+# The backup is restored into a throwaway PostgreSQL server on the runner and checked: checksum,
+# record counts, balanced books and stock against the ledger. Only then is it kept, as an encrypted
+# workflow artifact for 30 days. This repository is public, so any signed-in GitHub user can
+# download the artifact. It is unreadable without the key, but a private repository or a private
+# storage bucket is the better home for it. The steps print nothing about the data to the log,
+# which is also public.
+name: Back up the live database
+on:
+  schedule:
+    - cron: '15 20 * * *'  # 02:00 Nepal time
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: production-backup, cancel-in-progress: false }
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: hisaab
+          POSTGRES_USER: hisaab
+          POSTGRES_PASSWORD: restore-drill-only
+        ports: ['55439:5432']
+        options: >-
+          --health-cmd "pg_isready -U hisaab" --health-interval 3s
+          --health-timeout 3s --health-retries 20
+    env:
+      HAS_SECRETS: ${{ secrets.PRODUCTION_DATABASE_URL != '' && secrets.BACKUP_ENCRYPTION_KEY != '' }}
+      BACKUP_PG_TOOLS: local
+    steps:
+      - if: env.HAS_SECRETS != 'true'
+        run: echo "::notice::Backups are not set up yet. Add PRODUCTION_DATABASE_URL and BACKUP_ENCRYPTION_KEY as repository secrets."
+      - if: env.HAS_SECRETS == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAS_SECRETS == 'true'
+        uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - if: env.HAS_SECRETS == 'true'
+        run: pip install -r requirements.lock.txt
+      - name: Install PostgreSQL 17 client tools
+        if: env.HAS_SECRETS == 'true'
+        run: |
+          sudo apt-get install -y -qq postgresql-common > /dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq postgresql-client-17 > /dev/null
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - name: Back up
+        if: env.HAS_SECRETS == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          name="hisaab-$(date -u +%Y%m%d-%H%M%S).enc"
+          python scripts/backup.py create --output "backups/$name" > /dev/null
+          echo "BACKUP_FILE=backups/$name" >> "$GITHUB_ENV"
+          echo "Backed up $(stat -c %s "backups/$name") encrypted bytes."
+      - name: Restore it into a throwaway server and check it
+        if: env.HAS_SECRETS == 'true'
+        env:
+          DATABASE_URL: postgresql+psycopg://hisaab:restore-drill-only@127.0.0.1:55439/hisaab
+          ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          python scripts/backup.py verify-restore "$BACKUP_FILE" --database hisaab_restore_nightly > /dev/null
+          echo "Restore drill passed: checksum, record counts, balanced books and stock all match."
+      - if: env.HAS_SECRETS == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hisaab-backup-${{ github.run_id }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          if-no-files-found: error

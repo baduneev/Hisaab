@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     ai_model: str = ""
     ai_daily_limit: int = 25
     session_hours: int = 12
+    statement_timeout_seconds: int = 25  # 0 turns the database time limit off
     # Public address people open in their browser; reset links point here.
     app_url: str = "http://127.0.0.1:5188"
     # "console" prints emails to the API log (development); "resend" or "smtp" sends them.
