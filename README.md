@@ -77,6 +77,7 @@ Keep local settings and secrets in `.env`, which Git ignores. Use server-side se
 | `REGISTRATION_ENABLED` | `false` (default) hides sign-up and rejects `/auth/register`; create companies with `python -m api.admin create-company`. `true` allows self-service sign-up. |
 | `COOKIE_SECURE` | `false` for local HTTP; `true` behind HTTPS. |
 | `ENCRYPTION_KEY` | Fernet key required by backup creation and restoration; see the backup instructions below. |
+| `STATEMENT_TIMEOUT_SECONDS` | Longest a single database query may run, default `25`, under Vercel's 30-second request limit. A query that runs longer is stopped, nothing is saved, and the user is told to try again. `0` turns the limit off. |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | Optional HTTPS OpenAI-compatible provider URL, server-side credential, and model identifier. Leave blank to use deterministic insights. |
 | `AI_DAILY_LIMIT` | Maximum AI requests per tenant per day; defaults to 25. |
 | `APP_URL` | The address people open in their browser, for example `https://books.example.com`. Password reset links point here. |
@@ -174,7 +175,7 @@ Generate a backup encryption key and store it in a secret manager or the ignored
 .venv/Scripts/python.exe scripts/backup.py verify-restore backups/<backup>.enc --database hisaab_restore_<unique_suffix>
 ```
 
-Backups use a consistent exported PostgreSQL snapshot and Fernet authenticated encryption. Restore drills require a new `hisaab_restore_*` database and compare checksums, record counts, journal balances, and inventory reconciliation. They never overwrite the application database. Keep the encryption key separately from the backup. The backup helper targets the local Compose database; hosted database deployments should run equivalent `pg_dump`/restore operations against the hosting provider’s approved backup facility. Backups currently encrypt in memory, so very large databases need a streaming backup service.
+Backups use a consistent exported PostgreSQL snapshot and Fernet authenticated encryption. Restore drills require a new `hisaab_restore_*` database and compare checksums, record counts, journal balances, and inventory reconciliation. They never overwrite the application database. Keep the encryption key separately from the backup. The backup helper targets the local Compose database by default. With `BACKUP_PG_TOOLS=local` it runs `pg_dump` and `pg_restore` from `PATH` against `DATABASE_URL` and dumps only the `public` schema, which is how `.github/workflows/backup.yml` backs up the hosted database every night and restores each backup into a throwaway server to check it. That workflow's header lists the two repository secrets it needs. Backups currently encrypt in memory, so very large databases need a streaming backup service.
 
 `scripts/backup-daily.ps1` is suitable for a daily Windows Task Scheduler job. No operating-system task or future schedule is installed automatically. Configure off-device encrypted storage, retention, alerts, and regular restore drills before real data is stored.
 

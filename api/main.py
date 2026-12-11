@@ -16,7 +16,8 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Qu
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select, text, func
-from sqlalchemy.exc import IntegrityError
+from psycopg.errors import QueryCanceled
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from .config import settings
 from . import models as m, schemas as s, accounting as a, reports, insights, imports, workbook
@@ -47,6 +48,18 @@ def csv_safe(value):
         return "'" + text_value
 
 
+# Headers for the app's pages. vercel.json sends the same ones on the live site, where Vercel serves
+# the pages itself; tests/test_hardening.py keeps the two copies identical. The sha256 is the theme
+# script inside index.html: change that script and its hash must change with it.
+PAGE_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'sha256-5cLIEbuCoadmOwBTRIqt0Q+EZhW0INna3mOzKxiOLGI='; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+}
+
+
 def allowed_origins(base_url):
     """This server, the configured public address, and the Vite dev server only for a local install."""
     origins = {base_url.rstrip("/"), settings.app_url.rstrip("/")}
@@ -55,8 +68,8 @@ def allowed_origins(base_url):
     return origins
 
 
-def create_app(database_url=None, testing=False, registration_enabled=None):
-    engine, factory = m.database(database_url or settings.database_url)
+def create_app(database_url=None, testing=False, registration_enabled=None, statement_timeout_seconds=None):
+    engine, factory = m.database(database_url or settings.database_url, settings.statement_timeout_seconds if statement_timeout_seconds is None else statement_timeout_seconds)
     registration_open = settings.registration_enabled if registration_enabled is None else registration_enabled
 
     @asynccontextmanager
@@ -92,16 +105,31 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
             if int(request.headers.get("content-length", "0") or 0) > 2_500_000:
                 return JSONResponse({"detail": "Request is too large"}, status_code=413)
         response = await call_next(request)
-        response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Request-ID": request_id, "Cache-Control": "no-store" if request.url.path.startswith("/api") else "no-cache"})
+        response.headers.setdefault("X-Frame-Options", "DENY")  # an inline PDF allows the app's own print frame
+        response.headers.update({"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Request-ID": request_id, "Cache-Control": "no-store" if request.url.path.startswith("/api") else "no-cache"})
+        if not request.url.path.startswith("/api"):
+            response.headers.update(PAGE_HEADERS)
         if request.url.scheme == "https":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         if response.status_code >= 400:
             logger.warning("request_failed method=%s path=%s status=%s request_id=%s elapsed_ms=%d", request.method, request.url.path, response.status_code, request_id, (time.monotonic()-started)*1000)
         return response
 
+    def pdf_headers(filename, inline):
+        headers = {"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'}
+        if inline:  # Print (A4) and Job ticket load the PDF in a hidden frame on the app's own page.
+            headers |= {"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'"}
+        return headers
+
     @app.exception_handler(IntegrityError)
     async def integrity_error(request, exc):
         return JSONResponse({"detail": "A conflicting record already exists. Refresh and check for duplicates."}, status_code=409)
+
+    @app.exception_handler(OperationalError)
+    async def database_error(request, exc):
+        if isinstance(exc.orig, QueryCanceled):
+            return JSONResponse({"detail": "This took too long and was stopped. Nothing was saved. Try again, or choose a shorter date range."}, status_code=503)
+        raise exc
 
     def db_session(request: Request):
         with factory() as db:
@@ -708,7 +736,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         company = db.get(m.Tenant, user.tenant_id)
         contact = a.owned(db, m.Contact, doc.contact_id, user.tenant_id) if doc.contact_id else None
         filename = (doc.number or doc.id).replace("/", "-") + ".pdf"
-        return Response(invoice_pdf(company, doc, contact, a.outstanding(db, doc) if doc.kind in {"sale", "purchase_bill"} and doc.status == "posted" else None), media_type="application/pdf", headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'})
+        return Response(invoice_pdf(company, doc, contact, a.outstanding(db, doc) if doc.kind in {"sale", "purchase_bill"} and doc.status == "posted" else None), media_type="application/pdf", headers=pdf_headers(filename, inline))
 
     @app.get("/api/v1/documents/{doc_id}/ticket")
     def job_ticket(doc_id: str, db: DB, user: USER, inline: bool = False):
@@ -731,7 +759,7 @@ def create_app(database_url=None, testing=False, registration_enabled=None):
         lines = [readable(line) for line in doc.payload.get("lines", [])]
         view = SimpleNamespace(**{key: getattr(doc, key) for key in ["kind", "number", "date", "due_date", "delivery_date", "job_status"]}, payload={**doc.payload, "lines": lines})
         filename = "ticket-" + (doc.number or doc.id).replace("/", "-") + ".pdf"
-        return Response(invoice_pdf(company, view, contact, ticket=True), media_type="application/pdf", headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'})
+        return Response(invoice_pdf(company, view, contact, ticket=True), media_type="application/pdf", headers=pdf_headers(filename, inline))
 
     @app.get("/api/v1/accounts")
     def accounts(db: DB, user: FIN):

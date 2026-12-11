@@ -2,6 +2,11 @@
 
 Run from the repository root with the local Compose database running. The encryption
 key is loaded from the environment/.env and is never passed to a subprocess.
+
+BACKUP_PG_TOOLS=local runs pg_dump and pg_restore from PATH against DATABASE_URL instead of
+inside the Compose container. That is how .github/workflows/backup.yml backs up the hosted
+database. Local mode dumps only the public schema: the app's tables live there, and a hosted
+provider's own schemas (auth, storage) would not restore into a plain PostgreSQL server.
 """
 import argparse
 import base64
@@ -26,6 +31,22 @@ def connection_url(database=None):
     if database:
         url = url.set(database=database)
     return url.render_as_string(hide_password=False)
+
+
+LOCAL_TOOLS = os.environ.get("BACKUP_PG_TOOLS", "compose") == "local"
+SECRET_VARIABLES = {"ENCRYPTION_KEY", "DATABASE_URL", "POSTGRES_URL", "POSTGRES_URL_NON_POOLING", "PRODUCTION_DATABASE_URL", "BACKUP_ENCRYPTION_KEY"}
+
+
+def local_command(command, database=None, stdin=None):
+    """Runs a PostgreSQL client tool from PATH. The password goes in PGPASSWORD, not on the command line."""
+    url = make_url(connection_url(database))
+    env = {key: value for key, value in os.environ.items() if key not in SECRET_VARIABLES}
+    env["PGPASSWORD"] = url.password or ""
+    target = url.set(password=None).render_as_string(hide_password=False)
+    result = subprocess.run([command[0], f"--dbname={target}", *command[1:]], input=stdin, capture_output=True, check=False, env=env)
+    if result.returncode:
+        raise RuntimeError("Database backup/restore command failed: " + result.stderr.decode(errors="replace")[:500])
+    return result.stdout
 
 
 def compose_command(command, stdin=None):
@@ -57,7 +78,11 @@ def create_backup(destination):
         connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         snapshot = connection.execute("SELECT pg_export_snapshot()").fetchone()[0]
         info = manifest(connection)
-        dump = compose_command(["pg_dump", "-U", url.username, "-d", url.database, "--format=custom", "--no-owner", "--no-acl", f"--snapshot={snapshot}"])
+        options = ["--format=custom", "--no-owner", "--no-acl", f"--snapshot={snapshot}"]
+        if LOCAL_TOOLS:
+            dump = local_command(["pg_dump", *options, "--schema=public"])
+        else:
+            dump = compose_command(["pg_dump", "-U", url.username, "-d", url.database, *options])
     payload = {"version": 1, "created_at": datetime.now(timezone.utc).isoformat(), "sha256": hashlib.sha256(dump).hexdigest(), "manifest": info, "dump": base64.b64encode(dump).decode()}
     path = Path(destination)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,8 +102,16 @@ def restore_drill(source, database_name):
     dump = base64.b64decode(payload["dump"])
     if hashlib.sha256(dump).hexdigest() != payload["sha256"]:
         raise RuntimeError("Backup checksum did not match")
-    compose_command(["createdb", "-U", url.username, database_name])
-    compose_command(["pg_restore", "-U", url.username, "-d", database_name, "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction"], dump)
+    options = ["--no-owner", "--no-acl", "--exit-on-error", "--single-transaction"]
+    if LOCAL_TOOLS:
+        with psycopg.connect(connection_url("postgres"), autocommit=True) as server:
+            server.execute(f'CREATE DATABASE "{database_name}"')
+        with psycopg.connect(connection_url(database_name), autocommit=True) as fresh:
+            fresh.execute("DROP SCHEMA public")  # empty in a new database; the dump creates it again
+        local_command(["pg_restore", *options], database_name, dump)
+    else:
+        compose_command(["createdb", "-U", url.username, database_name])
+        compose_command(["pg_restore", "-U", url.username, "-d", database_name, *options], dump)
     with psycopg.connect(connection_url(database_name)) as connection:
         actual = manifest(connection)
         actual = json.loads(json.dumps(actual))

@@ -40,7 +40,22 @@ jobs:
       - run: uvicorn api.main:app --host 127.0.0.1 --port 8009 > api-ui.log 2>&1 &
       - run: for i in $(seq 30); do curl -sf http://127.0.0.1:8009/new/sale >/dev/null && break; sleep 1; done
       - run: node scripts/contrast-audit.mjs http://127.0.0.1:8009
+      # The built app carries the Content-Security-Policy; check nothing on the main screens is blocked.
+      - run: npx playwright test e2e/security-headers.spec.ts
+        env: { HISAAB_WEB_URL: 'http://127.0.0.1:8009' }
       - run: python scripts/check_books.py
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: test-artifacts, path: 'test-results/' }
+  # Fails the run when a pinned dependency has a published vulnerability, so a fix ships before the next release.
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: pip install pip-audit==2.10.0
+      - run: pip-audit --strict -r requirements.lock.txt
+      - run: npm audit --audit-level=high

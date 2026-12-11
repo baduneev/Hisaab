@@ -271,7 +271,7 @@ class AIUsage(Base):
     requests: Mapped[int] = mapped_column(Integer, default=0)
 
 
-def database(url):
+def database(url, statement_timeout_seconds=25):
     if url.startswith("sqlite"):
         options = {"connect_args": {"check_same_thread": False}}
     elif ":6543/" in url:
@@ -285,4 +285,10 @@ def database(url):
         @event.listens_for(engine, "connect")
         def sqlite_foreign_keys(connection, record):
             connection.execute("PRAGMA foreign_keys=ON")
+    elif statement_timeout_seconds:
+        # Vercel stops a request after 30 s. SET LOCAL lasts only for this transaction, so it is
+        # safe behind Supabase's transaction pooler, where a session-wide SET would leak to others.
+        @event.listens_for(engine, "begin")
+        def time_limit(connection):
+            connection.exec_driver_sql(f"SET LOCAL statement_timeout = '{int(statement_timeout_seconds)}s'")
     return engine, sessionmaker(engine, expire_on_commit=False)
